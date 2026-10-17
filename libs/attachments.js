@@ -38,12 +38,20 @@ const PREFIJO_ID = /^rec[A-Za-z0-9]{14}_[0-9a-z]{8}_/;
 const testigo = () =>
   (Date.now().toString(36) + Math.random().toString(36).slice(2)).slice(-8);
 
+// La clave se reduce a ASCII seguro. Un nombre con cualquier otro caracter
+// (una captura de macOS trae un espacio fino U+202F entre la hora y el AM) se
+// degrada por el camino: multer lo lee como latin1 y lo convierte en 'â€¯', el
+// objeto queda en S3 bajo esos caracteres, y Airtable reporta el `filename`
+// percent-codificado. Las dos formas dejan de coincidir y la URL permanente
+// que se reconstruye apunta a una clave que no existe.
+const soloAsciiSeguro = (nombre) => nombre.replace(/[^A-Za-z0-9._-]/g, "_");
+
 const uploadKeyFor = (recordId, filename) => {
   const base = s3KeyFor(filename);
   if (!base) return null;
   // Se quita un prefijo previo antes de poner el nuevo, para que volver a
   // subir un archivo ya descargado de la app no encadene IDs.
-  const limpio = base.replace(PREFIJO_ID, "");
+  const limpio = soloAsciiSeguro(base.replace(PREFIJO_ID, ""));
   return typeof recordId === "string" && recordId.trim()
     ? `${recordId}_${testigo()}_${limpio}`
     : limpio;
