@@ -74,6 +74,26 @@ class VenueService {
     return withPermanentUrls(fields, "venueImage");
   }
 
+  // Solo los dueños de un local, sin horarios ni urls firmadas.
+  //
+  // La regla de 'nadie califica su propio negocio' no necesita la ficha
+  // entera, y findOne gasta ademas una consulta de horarios contra el limite
+  // de ~5 peticiones/segundo de Airtable. Devuelve null si el local no existe,
+  // para que quien pregunte pueda responder 404 en vez de un 500 de Airtable.
+  async findOwners(id) {
+    let fields = null;
+    try {
+      fields = await airtableCrud.getRecordById(tableName, id);
+    } catch (error) {
+      return null;
+    }
+    if (!fields || !fields.venueID) {
+      return null;
+    }
+    const duenos = fields.userID;
+    return Array.isArray(duenos) ? duenos : [duenos].filter(Boolean);
+  }
+
   async create(fields) {
     const newFields = await airtableCrud.createRecord(tableName, fields);
     return newFields;

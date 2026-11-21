@@ -10,6 +10,7 @@ const userRouter = require("./user.router");
 const venueRouter = require("./venue/venue.router");
 const venueImgRouter = require("./venue/venue.img.router");
 const venueScheduleRouter = require("./venue/venue.schedule.router");
+const venueRatingRouter = require("./venue/venue.rating.router");
 
 //Event
 const eventRouter = require("./event/event.router");
@@ -35,6 +36,7 @@ function routerApi(app) {
   router.use("/venues", venueRouter);
   router.use("/venues-img", venueImgRouter);
   router.use("/venues-schedule", venueScheduleRouter);
+  router.use("/venues-rating", venueRatingRouter);
 
   //Event
   router.use("/events", eventRouter);
