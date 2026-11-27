@@ -16,6 +16,10 @@ const favoriteVenues = Joi.array().items(Joi.string().regex(/^rec[a-zA-Z0-9]{14}
 const favoriteSites = Joi.array().items(Joi.string().regex(/^rec[a-zA-Z0-9]{14}$/));
 const googleAccount = Joi.boolean();
 const genero = Joi.string().min(3).max(40);
+// La clave del gosito que la persona eligio de avatar ('surf', 'hike'...).
+// Se guarda la clave y no una imagen: el dibujo vive dentro de la app. El
+// limite es corto a proposito, aqui no cabe una URL ni nada parecido.
+const userAvatar = Joi.string().regex(/^[a-z]{3,20}$/);
 const recoveryToken = Joi.string().min(10).max(100);
 const limit = Joi.number().integer();
 const offset = Joi.number().integer();
@@ -38,6 +42,7 @@ const createUserSchema = Joi.array().items(
       googleAccount: googleAccount,
       recoveryToken: recoveryToken,
       genero: genero,
+      userAvatar: userAvatar,
       favoriteEvents: favoriteEvents,
       favoriteVenues: favoriteVenues,
       favoriteSites: favoriteSites,
@@ -61,6 +66,7 @@ const createUserGoogleSchema = Joi.array().items(
       googleAccount: googleAccount,
       recoveryToken: recoveryToken,
       genero: genero,
+      userAvatar: userAvatar,
       favoriteEvents: favoriteEvents,
       favoriteVenues: favoriteVenues,
       favoriteSites: favoriteSites,
@@ -81,6 +87,7 @@ const updateUserSchema = Joi.object({
   googleAccount: googleAccount,
   recoveryToken: recoveryToken,
   genero: genero,
+  userAvatar: userAvatar,
   favoriteEvents: favoriteEvents,
   favoriteVenues: favoriteVenues,
   favoriteSites: favoriteSites,
