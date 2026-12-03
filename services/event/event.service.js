@@ -9,6 +9,29 @@ const scheduleService = new VenueScheduleService();
 
 const tableName = "tblqkq5UMENrV5Ff1";
 
+const vacio = (valor) =>
+  valor == null || valor === "" || (Array.isArray(valor) && valor.length === 0);
+
+// `eventVenueName`, `direccionVenues` y `eventIslandLocation` son lookups del
+// lugar enlazado. Un evento con el lugar escrito a mano no tiene enlace, asi
+// que los tres llegan vacios; se rellenan con los campos `lugar*` para que la
+// app los lea igual venga de donde venga el lugar. Se devuelven en lista, como
+// los da el lookup. La isla del lookup sale de `venueLocation` ("Isla Santa
+// Cruz") y `islaEvento` se guarda sin "Isla": se anade para que coincidan.
+function completarLugar(evento) {
+  if (!evento || !vacio(evento.eventVenueID) || vacio(evento.lugarNombre)) {
+    return evento;
+  }
+  const completo = { ...evento, eventVenueName: [evento.lugarNombre] };
+  if (!vacio(evento.lugarDireccion)) {
+    completo.direccionVenues = [evento.lugarDireccion];
+  }
+  if (!vacio(evento.islaEvento)) {
+    completo.eventIslandLocation = [`Isla ${evento.islaEvento}`];
+  }
+  return completo;
+}
+
 class EventService {
   constructor() {
     //
@@ -36,7 +59,7 @@ class EventService {
     const fields = mapWithPermanentUrls(
       await airtableCrud.getRecords(tableName, options),
       "eventImage"
-    );
+    ).map(completarLugar);
 
     function obtenerFechaLocal(fechaISO) {
       const fecha = new Date(fechaISO);
@@ -80,7 +103,7 @@ class EventService {
     // Add the schedule to the venue object
     fields.VenueSchedules = await schedule;
 
-    return withPermanentUrls(fields, "eventImage");
+    return completarLugar(withPermanentUrls(fields, "eventImage"));
   }
 
   async create(fields) {
