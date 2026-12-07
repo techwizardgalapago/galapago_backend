@@ -20,6 +20,9 @@ const eventVenueID = Joi.array().items(recordID).max(1);
 // El negocio que organiza. Antes era el mismo `eventVenueID`; ahora el evento
 // puede ser en un parque o en el bar de otra persona y hay que guardarlo aparte.
 const eventOrganizerVenueID = Joi.array().items(recordID).max(1);
+// O la persona que organiza, cuando el evento se crea sin negocio. Es el
+// enlace Events -> Users que ya existia (su inverso en Users es userEvents).
+const eventUsers = Joi.array().items(recordID).max(1);
 
 // Lugar escrito a mano, cuando no esta en la lista. Las opciones de la isla
 // son las del single select `islaEvento` de Airtable, sin "Isla" delante.
@@ -60,6 +63,7 @@ const createEventSchema = Joi.array().items(
       endTime: endTime.required(),
       eventVenueID: eventVenueID,
       eventOrganizerVenueID: eventOrganizerVenueID,
+      eventUsers: eventUsers,
       islaEvento: islaEvento,
       lugarNombre: lugarNombre,
       lugarDireccion: lugarDireccion,
@@ -75,11 +79,15 @@ const createEventSchema = Joi.array().items(
       // isla. Las dos cosas a la vez no: no sabriamos cual mostrar.
       .xor("eventVenueID", "lugarNombre")
       .with("lugarNombre", ["lugarDireccion", "islaEvento"])
+      // Organiza un negocio o una persona, no los dos.
+      .oxor("eventOrganizerVenueID", "eventUsers")
       .messages({
         "object.xor":
           "El evento necesita un lugar: uno de la lista o uno escrito a mano",
         "object.missing":
           "El evento necesita un lugar: uno de la lista o uno escrito a mano",
+        "object.oxor":
+          "El evento lo organiza un negocio o una persona, no los dos",
         "object.with":
           "Para escribir el lugar a mano hacen falta el nombre, la direccion y la isla",
       })
@@ -98,7 +106,9 @@ const updateEventSchema = Joi.object({
   // Al editar se puede pasar de un lugar a otro: el que se deja se manda
   // vacio ([] el enlace, null los textos) para que Airtable lo borre.
   eventVenueID: eventVenueID,
+  // Al pasar de negocio a persona (o al reves) el que se deja va como [].
   eventOrganizerVenueID: eventOrganizerVenueID,
+  eventUsers: eventUsers,
   islaEvento: islaEvento.allow(null),
   lugarNombre: lugarNombre.allow(null),
   lugarDireccion: lugarDireccion.allow(null),

@@ -32,6 +32,16 @@ function completarLugar(evento) {
   return completo;
 }
 
+// Los eventos que crea una persona, sin negocio, se publican al momento pero
+// quedan marcados para que GalaGO los revise en Airtable (checkbox
+// `sinRevisar`, que se desmarca a mano). Lo decide el servidor y no la app:
+// el esquema no deja que nadie mande `sinRevisar`.
+function marcarSinRevisar(registro) {
+  const f = registro?.fields || {};
+  if (!vacio(f.eventOrganizerVenueID)) return registro;
+  return { ...registro, fields: { ...f, sinRevisar: true } };
+}
+
 class EventService {
   constructor() {
     //
@@ -107,15 +117,24 @@ class EventService {
   }
 
   async create(fields) {
-    const newFields = await airtableCrud.createRecord(tableName, fields);
+    const newFields = await airtableCrud.createRecord(
+      tableName,
+      (fields || []).map(marcarSinRevisar)
+    );
     return newFields;
   }
 
   async update(id, fields) {
+    // Si al editar pasa a organizarlo una persona, vuelve a quedar sin
+    // revisar. Al reves no se toca: quitar la marca es cosa de GalaGO.
+    const cambios =
+      !vacio(fields?.eventUsers) && vacio(fields?.eventOrganizerVenueID)
+        ? { ...fields, sinRevisar: true }
+        : fields;
     const updatedFields = await airtableCrud.updateRecord(
       tableName,
       id,
-      fields
+      cambios
     );
     return updatedFields;
   }
