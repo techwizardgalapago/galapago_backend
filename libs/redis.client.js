@@ -73,4 +73,7 @@ async function invalidateKeys(keys = []) {
   await Promise.all(keys.filter(Boolean).map((key) => invalidateCache(key)));
 }
 
-module.exports = { getOrSetCache, invalidateCache, invalidateKeys };
+// redisClient se exporta para la analitica, que necesita comandos que no
+// encajan en getOrSetCache (PFADD, PFCOUNT, INCR). El resto del codigo deberia
+// seguir usando los helpers de arriba.
+module.exports = { redisClient, getOrSetCache, invalidateCache, invalidateKeys };

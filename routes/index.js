@@ -22,6 +22,9 @@ const touristSiteRouter = require("./tourist-site/tourist.site.router");
 //Utils
 const utilsRouter = require("./utils.router");
 
+//Analitica
+const analiticaRouter = require("./analitica.router");
+
 function routerApi(app) {
   const router = express.Router();
   app.use("/api/v1", router);
@@ -47,6 +50,9 @@ function routerApi(app) {
 
   //Utils
   router.use("/resolve-url", utilsRouter);
+
+  //Analitica
+  router.use("/analitica", analiticaRouter);
 }
 
 module.exports = routerApi;
