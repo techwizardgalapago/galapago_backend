@@ -75,6 +75,12 @@ async function resumen({ dias = 30, cuando } = {}) {
       lectura.pfcount(clavePersonas(plataforma, fecha));
       lectura.get(clavePeticiones(plataforma, fecha));
     }
+    // El total del dia se pide fusionando los HyperLogLogs de ese dia, no
+    // sumando las plataformas: quien abrio la app en el movil y luego en la
+    // web es una sola persona, y sumando saldrian dos. Quien lo pinte no
+    // tiene forma de arreglarlo despues, asi que el numero correcto tiene que
+    // salir de aqui.
+    lectura.pfcount(...TODAS.map((plataforma) => clavePersonas(plataforma, fecha)));
   }
   const resultados = await lectura.exec();
 
@@ -88,6 +94,9 @@ async function resumen({ dias = 30, cuando } = {}) {
       fila.personas[plataforma] = Number(personas ?? 0);
       fila.peticiones[plataforma] = Number(peticiones ?? 0);
     }
+    const [, personasTotal] = resultados[i++] ?? [];
+    fila.personasTotal = Number(personasTotal ?? 0);
+    fila.peticionesTotal = TODAS.reduce((suma, p) => suma + fila.peticiones[p], 0);
     porDia.push(fila);
   }
 
@@ -118,10 +127,8 @@ async function resumen({ dias = 30, cuando } = {}) {
       // reconoce como tal.
       personas: Number(totales[TODAS.length]?.[1] ?? 0),
       personasPorPlataforma,
-      peticiones: porDia.reduce(
-        (suma, fila) => suma + TODAS.reduce((s, p) => s + fila.peticiones[p], 0),
-        0
-      ),
+      // Las peticiones si se suman: son contadores, no estimaciones.
+      peticiones: porDia.reduce((suma, fila) => suma + fila.peticionesTotal, 0),
     },
   };
 }

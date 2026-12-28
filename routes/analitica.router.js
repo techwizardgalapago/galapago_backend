@@ -12,6 +12,7 @@ const passport = require("passport");
 const boom = require("@hapi/boom");
 
 const { resumen } = require("../services/analitica.service");
+const { esAdministrador } = require("../libs/analitica.admins");
 
 const router = express.Router();
 
@@ -20,25 +21,11 @@ const router = express.Router();
 // millon de comandos.
 const DIAS_MAXIMO = 400;
 
-const administradores = () =>
-  String(process.env.ANALITICA_ADMINS || "")
-    .split(",")
-    .map((id) => id.trim())
-    .filter(Boolean);
-
-// Sin lista configurada no entra nadie.
-//
-// Al reves (sin lista, pasa cualquiera) seria lo comodo y lo peligroso: el dia
-// que alguien despliegue sin esa variable, o se escriba mal el nombre, el
-// panel quedaria abierto a cualquier persona con sesion y nadie se enteraria,
-// porque todo seguiria funcionando.
+// Esta es la puerta de verdad. La bandera que /auth/me le manda a la app es
+// solo para decidir si se enseña el boton: quien se salte la app y llame
+// directo a esta ruta pasa igualmente por aqui.
 const soloAdministradores = (req, res, next) => {
-  const permitidos = administradores();
-  if (!permitidos.length) {
-    console.log("analitica: ANALITICA_ADMINS esta vacia, no se deja entrar a nadie");
-    return next(boom.forbidden());
-  }
-  if (!permitidos.includes(req.user?.sub)) return next(boom.forbidden());
+  if (!esAdministrador(req.user?.sub)) return next(boom.forbidden());
   next();
 };
 
