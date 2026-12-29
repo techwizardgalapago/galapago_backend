@@ -22,16 +22,24 @@ const respuestas = new Map();
 const responder = (comando, clave, valor) => respuestas.set(`${comando} ${clave}`, valor);
 
 const ejecutar = (comando, claves) => {
-  const clave = claves[0];
-  if (respuestas.has(`${comando} ${clave}`)) return respuestas.get(`${comando} ${clave}`);
   // pfcount sobre varias claves = la union. Para el doble basta con sumar.
+  //
+  // Va antes del atajo de una sola clave a proposito: al reves, un PFCOUNT de
+  // ocho claves cuya primera tenia valor devolvia solo esa, y las cuentas del
+  // periodo entero se comprobaban contra un numero que no era la union.
   if (comando === "pfcount" && claves.length > 1) {
     return claves.reduce((s, k) => s + (respuestas.get(`pfcount ${k}`) || 0), 0);
   }
+  const clave = claves[0];
+  if (respuestas.has(`${comando} ${clave}`)) return respuestas.get(`${comando} ${clave}`);
   // Como responde Redis de verdad, que es lo que importa: EXPIRE sobre una
   // clave que existe devuelve 1. Devolver 0 aqui haria que la prueba de la
   // foto del historico pasara incluso con el error que viene a cazar.
   if (comando === "expire") return 1;
+  // MGET devuelve una lista, una entrada por clave, con null donde no hay
+  // nada. Sin esto devolvia 0 y la comprobacion del periodo anterior pasaba
+  // sin comprobar nada.
+  if (comando === "mget") return claves.map((k) => respuestas.get(`get ${k}`) ?? null);
   if (comando === "hgetall") return {};
   if (comando === "smembers") return [];
   if (comando === "get") return null;
@@ -78,6 +86,7 @@ require.cache[rutaRedis] = {
 };
 
 const { resumen, registrarVisita } = require("../services/analitica.service");
+const { variacion } = require("../services/analitica.puro");
 const {
   clavePersonas,
   clavePeticiones,
@@ -127,6 +136,12 @@ const prueba = async (nombre, fn) => {
   responder("pfcount", claveHistorico(), 145);
   // Errores de hoy.
   responder("hgetall", claveErrores(HOY), { [miembroDeError("/api/v1/events/recA", 500)]: "4" });
+  // El periodo de antes: 2026-12-02 y 2026-12-03, con la mitad de gente.
+  responder("pfcount", clavePersonas("web", "2026-12-02"), 5);
+  responder("pfcount", clavePersonas("ios", "2026-12-03"), 6);
+  responder("get", clavePeticiones("web", "2026-12-02"), "500");
+  responder("get", clavePeticiones("ios", "2026-12-03"), "600");
+  responder("get", claveHistoricoAlEmpezar("2026-12-02"), "80");
   // Horas, rutas y tiempos de hoy.
   responder("hgetall", claveHoras(HOY), { "9": "300", "20": "900", "99": "7" });
   responder("hgetall", claveRutas(HOY), { events: "400", "venues/:id": "250" });
@@ -227,6 +242,37 @@ const prueba = async (nombre, fn) => {
     assert.ok(r.porcentaje >= 0 && r.porcentaje <= 100, String(r.porcentaje));
   });
 
+  await prueba("el periodo anterior es del mismo largo y va justo antes", () => {
+    assert.equal(datos.anterior.desde, "2026-12-02");
+    assert.equal(datos.anterior.hasta, "2026-12-03");
+  });
+
+  await prueba("los numeros de antes no se mezclan con los de ahora", () => {
+    // El doble suma las claves en un PFCOUNT de varias: 5 + 6 = 11.
+    assert.equal(datos.anterior.personas, 11);
+    assert.equal(datos.anterior.peticiones, 1100);
+    // Nuevos de antes: la foto del primer dia de ahora (100) menos la del
+    // primer dia de antes (80).
+    assert.equal(datos.anterior.nuevos, 20);
+    // Y los de ahora siguen donde estaban.
+    assert.equal(datos.totales.peticiones, 6600);
+  });
+
+  await prueba("la variacion se calcula contra ese periodo, no contra nada", () => {
+    // Personas ahora 66 (el doble suma), antes 11: +500%.
+    assert.equal(datos.variacion.personas, variacion(datos.totales.personas, 11));
+    assert.equal(datos.variacion.peticiones, variacion(6600, 1100));
+    assert.equal(datos.variacion.nuevos, variacion(45, 20));
+  });
+
+  await prueba("entre semana y fin de semana se separan bien", () => {
+    // 2026-12-04 es viernes y 2026-12-05 sabado.
+    assert.equal(datos.tipoDeDia.laborables.dias, 1);
+    assert.equal(datos.tipoDeDia.finde.dias, 1);
+    assert.equal(datos.tipoDeDia.laborables.media, datos.porDia[0].personasTotal);
+    assert.equal(datos.tipoDeDia.finde.media, datos.porDia[1].personasTotal);
+  });
+
   console.log("\nSin nada guardado todavia");
   respuestas.clear();
   const vacio = await resumen({ dias: 2, cuando });
@@ -243,6 +289,11 @@ const prueba = async (nombre, fn) => {
     assert.equal(vacio.horas.length, 24);
     assert.equal(vacio.horas.every((h) => h.peticiones === 0), true);
     assert.equal(vacio.retencion[0].porcentaje, null, "sin nadie, null y no 0%");
+    // Sin nada antes no hay porcentaje posible: null, nunca '+100%'.
+    assert.equal(vacio.variacion.personas, null);
+    assert.equal(vacio.variacion.peticiones, null);
+    assert.equal(vacio.anterior.personas, 0);
+    assert.equal(vacio.anterior.nuevos, null, "sin foto del historico, no se sabe");
     const texto = JSON.stringify(vacio);
     assert.ok(!texto.includes("undefined"), "no se cuela 'undefined'");
     assert.ok(!texto.includes("NaN"), "no se cuela 'NaN'");

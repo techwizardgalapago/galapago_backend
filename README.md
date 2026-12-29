@@ -50,6 +50,15 @@ union, asi que los que repiten son `|lunes| + |martes| - |lunes U martes|`. No
 cuesta ni una escritura mas, pero arrastra el error de las tres estimaciones:
 con pocos usuarios el numero baila y lo que vale es la tendencia.
 
+**La comparacion con el periodo anterior** tampoco se guarda. Se piden los
+totales de los N dias de antes con tres comandos (un PFCOUNT sobre todas las
+claves de personas, un MGET con los contadores de peticiones, y una foto del
+historico), no uno por dia: pedir el detalle costaria cientos de comandos para
+enseñar un porcentaje. Si antes no habia nada, la variacion es `null` y no se
+pinta: un '+100%' salido de un cero de partida es un numero inventado, y el
+periodo anterior a que esto existiera esta lleno de ceros porque no se
+contaba, no porque no viniera nadie.
+
 Las claves caducan a los 400 dias.
 
 ### Verlo
@@ -86,7 +95,7 @@ se cuenta dos veces. Sumar las columnas da un numero mas alto y falso.
 
     npm test
 
-Cuatro scripts, 96 comprobaciones. No necesitan Redis ni Airtable:
+Cuatro scripts, 110 comprobaciones. No necesitan Redis ni Airtable:
 
 - `verificar-analitica.js`: la logica de los numeros (fechas, plataformas,
   versiones, rutas, gente nueva).
@@ -123,6 +132,10 @@ pasaba igual estando el codigo mal.
 - La app descarga todo al arrancar y luego navega desde su copia local, asi que
   el servidor ve quien abre la app, no que mira dentro. Saber que eventos se
   miran mas exigiria que la app lo dijera a proposito.
+- Lo que se cuenta son peticiones a la API, no aperturas de la app: cada vez
+  que arranca se descarga todo, o sea varias peticiones de golpe. La media por
+  persona ronda las 20, asi que llamarlas aperturas multiplicaba el uso real
+  por veinte.
 - La lentitud es la del servidor, no la que nota la persona: no incluye la red
   ni lo que tarde el telefono en pintar. Algo rapido aqui puede seguir
   sintiendose lento con mala cobertura; algo lento aqui lo es para todo el

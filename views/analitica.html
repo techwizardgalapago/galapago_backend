@@ -24,6 +24,7 @@
     --serie: #259D4E;
     --serie-flojo: rgba(37, 157, 78, 0.14);
     --mal: #DC3C3D;
+    --bien: #006C10;
     --borde: rgba(11, 11, 11, 0.08);
   }
   @media (prefers-color-scheme: dark) {
@@ -38,6 +39,7 @@
       --serie: #259D4E;
       --serie-flojo: rgba(37, 157, 78, 0.22);
       --mal: #DC3C3D;
+      --bien: #53C556;
       --borde: rgba(255, 255, 255, 0.10);
     }
   }
@@ -96,6 +98,14 @@
   .cifra b { display: block; font-size: 27px; font-weight: 650; line-height: 1.1; }
   .cifra span { display: block; font-size: 12px; color: var(--tinta2); margin-top: 3px; }
   .cifra.mal b { color: var(--mal); }
+  /* La flecha va siempre, asi que el color no es lo unico que dice si sube o
+     baja: en blanco y negro, o sin distinguir el rojo del verde, se sigue
+     leyendo. */
+  .delta { font-size: 12px; margin-top: 2px; }
+  .delta.sube { color: var(--bien); }
+  .delta.baja { color: var(--mal); }
+  .delta.igual { color: var(--tinta2); }
+  .heroe .delta { font-size: 13px; }
 
   /* Columnas (horas, dia a dia, retencion). La barra sale de una sola linea de
      base, con la punta redondeada y el pie cuadrado. */
@@ -178,12 +188,16 @@
       <div class="n" id="personas">—</div>
       <div class="q">
         <div id="pregunta">personas distintas</div>
-        <div id="aperturas"></div>
+        <div id="peticiones"></div>
+        <div class="delta" id="deltaPersonas"></div>
       </div>
     </div>
 
     <div class="cifras">
-      <div class="tarjeta cifra"><b id="nuevos">—</b><span>vienen por primera vez</span></div>
+      <div class="tarjeta cifra">
+        <b id="nuevos">—</b><span>vienen por primera vez</span>
+        <div class="delta" id="deltaNuevos"></div>
+      </div>
       <div class="tarjeta cifra"><b id="vuelven">—</b><span id="etiquetaVuelven">vuelven al día siguiente</span></div>
       <div class="tarjeta cifra" id="tarjetaErrores"><b id="errores">—</b><span>peticiones con error</span></div>
       <div class="tarjeta cifra" id="tarjetaLentas"><b id="lentas">—</b><span id="etiquetaLentas">respuestas lentas</span></div>
@@ -228,6 +242,16 @@
         Es una estimación sacada de los mismos resúmenes de siempre, sin guardar
         nada más, así que arrastra su margen de error: con pocos usuarios el
         número baila y lo que vale es la tendencia.
+      </p>
+    </div>
+
+    <div class="tarjeta">
+      <h2 class="cabecera">Entre semana y fin de semana</h2>
+      <div class="lista" id="tipoDeDia"></div>
+      <p class="nota">
+        Media de personas por día, no el total: en un mes hay unos 22 días
+        laborables y 8 de fin de semana, así que comparando totales ganaría
+        siempre entre semana.
       </p>
     </div>
 
@@ -466,6 +490,26 @@
     });
   }
 
+  /**
+   * El '+18% frente a los 30 días previos' debajo de una cifra.
+   *
+   * null significa que antes no habia nada con lo que comparar, y entonces no
+   * se pinta nada: un '+100%' salido de un cero de partida es un numero
+   * inventado al lado de uno de verdad.
+   */
+  function pintarDelta(id, porcentaje, dias) {
+    var caja = $(id);
+    if (porcentaje === null || porcentaje === undefined) {
+      caja.textContent = '';
+      caja.className = 'delta';
+      return;
+    }
+    // La flecha, siempre: el color no puede ser lo unico que diga si sube.
+    var flecha = porcentaje > 0 ? '▲ +' : porcentaje < 0 ? '▼ ' : '= ';
+    caja.className = 'delta ' + (porcentaje > 0 ? 'sube' : porcentaje < 0 ? 'baja' : 'igual');
+    caja.textContent = flecha + porcentaje + '% frente a los ' + dias + ' días previos';
+  }
+
   function pintarFiltros() {
     var caja = $('filtros');
     caja.textContent = '';
@@ -495,8 +539,19 @@
     $('rango').className = 'sub';
     texto('personas', compacto(datos.totales.personas));
     texto('pregunta', 'personas distintas en ' + dias + ' días');
-    texto('aperturas', compacto(datos.totales.peticiones) + ' aperturas en total');
+    // 'Peticiones' y no 'aperturas': la app pide varias cosas cada vez que se
+    // abre (se descarga todo al arrancar), asi que llamarlas aperturas
+    // multiplicaba por varias veces el uso real.
+    var porPersona = datos.totales.personas > 0
+      ? Math.round((datos.totales.peticiones / datos.totales.personas) * 10) / 10
+      : 0;
+    texto('peticiones', compacto(datos.totales.peticiones) + ' peticiones a la API' +
+      (porPersona ? ' · ' + String(porPersona).replace('.', ',') + ' por persona' : ''));
     texto('nuevos', compacto(datos.totales.nuevos));
+
+    var cambio = datos.variacion || {};
+    pintarDelta('deltaPersonas', cambio.personas, dias);
+    pintarDelta('deltaNuevos', cambio.nuevos, dias);
 
     var umbral = Number(datos.umbralLentoMs) || 1000;
     texto('errores', compacto(datos.totales.errores));
@@ -574,6 +629,18 @@
       var hay = r.porcentaje !== null && r.porcentaje !== undefined;
       return [nombreDelDia(r.fecha), hay ? r.porcentaje + '%' : '–', r.personas];
     }));
+
+    // --- Entre semana y fin de semana -----------------------------------------
+    var tipo = datos.tipoDeDia || {};
+    listaConBarra($('tipoDeDia'), ['laborables', 'finde']
+      .filter(function (k) { return (tipo[k] || {}).dias > 0; })
+      .map(function (k) {
+        return {
+          nombre: k === 'finde' ? 'Fin de semana' : 'Entre semana',
+          valor: tipo[k].media,
+          texto: tipo[k].media + ' al día',
+        };
+      }));
 
     // --- Por plataforma ------------------------------------------------------
     var porPlataforma = datos.totales.personasPorPlataforma || {};

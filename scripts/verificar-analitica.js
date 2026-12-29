@@ -10,6 +10,9 @@ const { claveCorrecta, claveDePeticion } = require("../libs/analitica.acceso");
 const {
   calcularNuevos,
   calcularRetencion,
+  variacion,
+  esFinde,
+  porTipoDeDia,
   erroresDelPeriodo,
   horasDelPeriodo,
   rutasDelPeriodo,
@@ -404,6 +407,55 @@ prueba("sin nadie el primer dia no hay porcentaje, y no es 0%", () => {
 prueba("con un solo dia no hay pares que comparar", () => {
   assert.deepEqual(calcularRetencion([{ fecha: "a", personasTotal: 9 }], []), []);
   assert.deepEqual(calcularRetencion([], []), []);
+});
+
+prueba("sin nada antes no hay porcentaje, y no es +100%", () => {
+  // El periodo anterior a que esto existiera esta lleno de ceros porque no se
+  // contaba, no porque no viniera nadie. Un '+100%' ahi seria inventado.
+  assert.equal(variacion(50, 0), null);
+  assert.equal(variacion(0, 0), null);
+  assert.equal(variacion(50, null), null);
+  assert.equal(variacion(50, undefined), null);
+});
+
+prueba("la variacion sube, baja y se queda igual", () => {
+  assert.equal(variacion(120, 100), 20);
+  assert.equal(variacion(80, 100), -20);
+  assert.equal(variacion(100, 100), 0);
+  // Que baje a cero es -100%, no null: ahi si se sabe lo que paso.
+  assert.equal(variacion(0, 40), -100);
+});
+
+prueba("el fin de semana se mira en hora de las islas", () => {
+  // 2026-12-26 es sabado y 2026-12-27 domingo.
+  assert.equal(esFinde("2026-12-26"), true);
+  assert.equal(esFinde("2026-12-27"), true);
+  assert.equal(esFinde("2026-12-28"), false);
+  assert.equal(esFinde("2026-12-25"), false);
+  assert.equal(esFinde("vaya"), false);
+});
+
+prueba("laborables y finde se comparan por media, no por total", () => {
+  // En 30 dias hay unos 22 laborables y 8 de finde: comparando totales,
+  // entre semana ganaria siempre, pase lo que pase.
+  const porDia = [
+    { fecha: "2026-12-25", personasTotal: 10 }, // viernes
+    { fecha: "2026-12-26", personasTotal: 30 }, // sabado
+    { fecha: "2026-12-27", personasTotal: 20 }, // domingo
+    { fecha: "2026-12-28", personasTotal: 12 }, // lunes
+  ];
+  const t = porTipoDeDia(porDia);
+  assert.equal(t.laborables.dias, 2);
+  assert.equal(t.finde.dias, 2);
+  assert.equal(t.laborables.media, 11);
+  assert.equal(t.finde.media, 25);
+});
+
+prueba("sin ningun dia de un tipo, la media es cero y no NaN", () => {
+  const t = porTipoDeDia([{ fecha: "2026-12-28", personasTotal: 7 }]);
+  assert.equal(t.finde.dias, 0);
+  assert.equal(t.finde.media, 0);
+  assert.equal(Number.isNaN(t.finde.media), false);
 });
 
 console.log(`\n${hechas} comprobaciones pasadas${process.exitCode ? " (con fallos)" : ""}\n`);

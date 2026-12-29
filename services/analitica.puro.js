@@ -148,6 +148,54 @@ function lentitudDelPeriodo(porDia) {
     .sort((a, b) => b.lentas - a.lentas || b.media - a.media);
 }
 
+/**
+ * Cuanto ha subido o bajado algo, en porcentaje.
+ *
+ * Devuelve null si antes no habia nada. Un 0 de partida no da un '+100%' ni
+ * un '+infinito%': da una division sin sentido, y pintar un porcentaje
+ * inventado al lado de una cifra es peor que no pintar nada. Tambien es el
+ * caso del periodo anterior a que esto existiera, que esta lleno de ceros
+ * porque no se contaba, no porque no viniera nadie.
+ */
+function variacion(ahora, antes) {
+  const a = Number(antes) || 0;
+  if (a <= 0) return null;
+  return Math.round(((Number(ahora) || 0) - a) / a * 100);
+}
+
+// Sabado y domingo. La fecha viene en hora de Galapagos, asi que se construye
+// y se lee en UTC: con el reloj del servidor, un dia podria correrse y un
+// domingo contaria como lunes.
+const FINDE = [0, 6];
+
+const esFinde = (fecha) => {
+  const p = String(fecha).split("-").map(Number);
+  if (!p[0] || !p[1] || !p[2]) return false;
+  return FINDE.includes(new Date(Date.UTC(p[0], p[1] - 1, p[2])).getUTCDay());
+};
+
+/**
+ * Cuanta gente entra un dia laborable y cuanta un fin de semana.
+ *
+ * Se devuelve la media por dia y no el total: en 30 dias hay unos 22
+ * laborables y 8 de fin de semana, asi que comparar los totales diria siempre
+ * que entre semana se usa mas, pase lo que pase.
+ */
+function porTipoDeDia(porDia) {
+  const juntar = (filas) => {
+    const personas = filas.reduce((suma, f) => suma + (Number(f.personasTotal) || 0), 0);
+    return {
+      dias: filas.length,
+      personas,
+      media: filas.length ? Math.round(personas / filas.length) : 0,
+    };
+  };
+  return {
+    laborables: juntar(porDia.filter((f) => !esFinde(f.fecha))),
+    finde: juntar(porDia.filter((f) => esFinde(f.fecha))),
+  };
+}
+
 /** Los errores del periodo, juntando los dias y de mas a menos frecuente. */
 function erroresDelPeriodo(porDia) {
   const juntos = new Map();
@@ -164,6 +212,9 @@ function erroresDelPeriodo(porDia) {
 
 module.exports = {
   diaSiguiente,
+  variacion,
+  esFinde,
+  porTipoDeDia,
   calcularNuevos,
   calcularRetencion,
   erroresDelPeriodo,

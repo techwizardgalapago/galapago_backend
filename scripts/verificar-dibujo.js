@@ -135,6 +135,12 @@ const payload = {
     { fecha: "2026-12-02", siguiente: "2026-12-03", personas: 0, vuelven: 0, porcentaje: null },
   ],
   umbralLentoMs: 1000,
+  tipoDeDia: {
+    laborables: { dias: 2, personas: 24, media: 12 },
+    finde: { dias: 1, personas: 0, media: 0 },
+  },
+  anterior: { desde: "2026-11-28", hasta: "2026-11-30", personas: 16, peticiones: 200, nuevos: 20 },
+  variacion: { personas: 25, peticiones: 20, nuevos: -50 },
   totales: {
     personas: 20, personasPorPlataforma: { web: 12, ios: 12, android: 0, otra: 0 },
     peticiones: 240, errores: 4, nuevos: 10, lentas: 3, mediaMs: 62,
@@ -167,6 +173,10 @@ const vacio = {
   horas: Array.from({ length: 24 }, (_, h) => ({ hora: h, peticiones: 0 })),
   rutas: [], lentitud: [],
   retencion: payload.retencion.map((r) => ({ ...r, personas: 0, vuelven: 0, porcentaje: null })),
+  tipoDeDia: { laborables: { dias: 0, personas: 0, media: 0 }, finde: { dias: 0, personas: 0, media: 0 } },
+  anterior: { desde: "2026-11-28", hasta: "2026-11-30", personas: 0, peticiones: 0, nuevos: null },
+  // Nada antes con lo que comparar.
+  variacion: { personas: null, peticiones: null, nuevos: null },
   umbralLentoMs: 1000,
   totales: {
     personas: 0, personasPorPlataforma: { web: 0, ios: 0, android: 0, otra: 0 },
@@ -202,6 +212,43 @@ const vacio = {
     assert.equal($("etiquetaLentas").textContent, "respuestas de más de 1 s");
     // La media de los dias que tienen dato: solo el de 30%, el otro es null.
     assert.equal($("vuelven").textContent, "30%");
+  });
+
+  prueba("la comparacion con el periodo anterior lleva flecha, no solo color", () => {
+    // Sin la flecha, quien no distinga el rojo del verde no sabe si sube.
+    const sube = $("deltaPersonas");
+    assert.match(sube.textContent, /^▲ \+25% frente a los 30 días previos$/);
+    assert.ok(sube.classList.contains("sube"));
+    const baja = $("deltaNuevos");
+    assert.match(baja.textContent, /^▼ -50% /);
+    assert.ok(baja.classList.contains("baja"));
+    assert.equal(baja.classList.contains("sube"), false);
+  });
+
+  prueba("las peticiones se llaman peticiones, con su media por persona", () => {
+    // 'Aperturas' multiplicaba el uso real: la app pide varias cosas cada vez
+    // que arranca, porque se descarga todo de golpe.
+    const t = $("peticiones").textContent;
+    assert.match(t, /240 peticiones a la API/);
+    assert.match(t, /12 por persona/); // 240 / 20
+  });
+
+  prueba("entre semana y fin de semana salen como media por dia", () => {
+    const nombres = $("tipoDeDia").children
+      .filter((c) => c.classList.contains("nom"))
+      .map((c) => c.textContent);
+    // El finde se lista aunque su media sea 0: 'el fin de semana no se usa' es
+    // un dato, no un hueco. Lo que no se lista es un tipo de dia que no ha
+    // ocurrido en el periodo (dias = 0), que es otra cosa.
+    assert.deepEqual(nombres, ["Entre semana", "Fin de semana"]);
+    const valores = $("tipoDeDia").children
+      .filter((c) => c.classList.contains("val"))
+      .map((c) => c.textContent);
+    assert.deepEqual(valores, ["12 al día", "0 al día"]);
+    const anchos = $("tipoDeDia").children
+      .filter((c) => c.classList.contains("pista"))
+      .map((c) => c.children[0].style.width);
+    assert.deepEqual(anchos, ["100%", "0%"]);
   });
 
   prueba("lo que va mal se marca en rojo, y solo si lo hay", () => {
@@ -268,7 +315,7 @@ const vacio = {
   });
 
   prueba("ningun ancho de las listas se pasa ni sale NaN", () => {
-    ["plataformas", "versiones", "rutas"].forEach((id) => {
+    ["plataformas", "versiones", "rutas", "tipoDeDia"].forEach((id) => {
       const anchos = $(id).children
         .filter((c) => c.classList.contains("pista"))
         .map((c) => c.children[0].style.width);
@@ -367,6 +414,21 @@ const vacio = {
     // Y nada en rojo: un cero en rojo asusta sin motivo.
     assert.equal($("tarjetaErrores").classList.contains("mal"), false);
     assert.equal($("tarjetaLentas").classList.contains("mal"), false);
+  });
+
+  prueba("sin periodo anterior no se pinta ningun porcentaje", () => {
+    // Un '+100%' salido de un cero de partida es un numero inventado al lado
+    // de uno de verdad.
+    assert.equal($("deltaPersonas").textContent, "");
+    assert.equal($("deltaNuevos").textContent, "");
+    assert.equal($("deltaPersonas").classList.contains("sube"), false);
+    assert.equal($("deltaPersonas").classList.contains("baja"), false);
+  });
+
+  prueba("sin nadie, la media por persona no divide por cero", () => {
+    const t = $("peticiones").textContent;
+    assert.ok(!t.includes("NaN") && !t.includes("Infinity"), t);
+    assert.ok(!t.includes("por persona"), "no hay media que dar: " + t);
   });
 
   prueba("las listas vacias tampoco se quedan en blanco", () => {

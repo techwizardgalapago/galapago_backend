@@ -42,9 +42,12 @@ const {
   claveHistoricoAlEmpezar,
   identificarVisitante,
   ultimosDias,
+  diasEntre,
 } = require("../libs/analitica.keys");
 const {
   diaSiguiente,
+  variacion,
+  porTipoDeDia,
   calcularNuevos,
   calcularRetencion,
   erroresDelPeriodo,
@@ -194,6 +197,40 @@ async function personasPorVersion(fechas) {
 }
 
 /**
+ * Los totales del periodo de antes, para poder decir si esto sube o baja.
+ *
+ * Son tres comandos, no uno por dia: un PFCOUNT sobre todas las claves de
+ * personas de golpe, un MGET con todos los contadores de peticiones, y la foto
+ * del historico del primer dia. Pedir el detalle dia a dia costaria cientos de
+ * comandos para enseñar un solo porcentaje.
+ *
+ * Los nuevos del periodo anterior salen de restar dos fotos del historico: la
+ * del primer dia de ahora menos la del primer dia de antes. Sin la segunda no
+ * hay dato, y entonces es null y no cero.
+ */
+async function totalesDe(fechas, historicoAlEmpezarAhora) {
+  const claves = fechas.flatMap((fecha) => TODAS.map((p) => clavePersonas(p, fecha)));
+  const tuberia = redisClient.pipeline();
+  tuberia.pfcount(...claves);
+  tuberia.mget(...fechas.flatMap((fecha) => TODAS.map((p) => clavePeticiones(p, fecha))));
+  tuberia.get(claveHistoricoAlEmpezar(fechas[0]));
+  const [personas, peticiones, inicio] = await tuberia.exec();
+
+  const primeraFoto = inicio?.[1] === null || inicio?.[1] === undefined ? null : Number(inicio[1]);
+  const cierre =
+    historicoAlEmpezarAhora === null || historicoAlEmpezarAhora === undefined
+      ? null
+      : Number(historicoAlEmpezarAhora);
+
+  return {
+    personas: Number(personas?.[1] ?? 0),
+    peticiones: (peticiones?.[1] || []).reduce((suma, v) => suma + (Number(v) || 0), 0),
+    // Nunca negativo: el historico solo crece.
+    nuevos: primeraFoto === null || cierre === null ? null : Math.max(0, cierre - primeraFoto),
+  };
+}
+
+/**
  * El resumen: por dia y plataforma, cuanta gente y cuantas peticiones.
  *
  * `personasUnicas` por plataforma no es la suma de los dias: PFCOUNT sobre
@@ -304,13 +341,23 @@ async function resumen({ dias = 30, cuando } = {}) {
     pares.map((_, indice) => Number(totales[primeraUnion + indice]?.[1] ?? 0))
   );
 
+  // El periodo de antes, del mismo largo y pegado a este. Sin esto, '2.187
+  // personas' no dice nada: no se sabe si es mucho o poco.
+  const anteriores = diasEntre(
+    new Date(new Date(`${fechas[0]}T00:00:00Z`).getTime() - fechas.length * 86400000)
+      .toISOString()
+      .slice(0, 10),
+    new Date(new Date(`${fechas[0]}T00:00:00Z`).getTime() - 86400000).toISOString().slice(0, 10)
+  );
+  const antes = await totalesDe(anteriores, porDia[0].historicoAlEmpezar);
+
   const versiones = await personasPorVersion(fechas);
   const errores = erroresDelPeriodo(porDia);
   const horas = horasDelPeriodo(porDia);
   const rutas = rutasDelPeriodo(porDia);
   const lentitud = lentitudDelPeriodo(porDia);
 
-  return {
+  const resultado = {
     desde: fechas[0],
     hasta: fechas[fechas.length - 1],
     plataformas: TODAS,
@@ -321,6 +368,7 @@ async function resumen({ dias = 30, cuando } = {}) {
     rutas,
     lentitud,
     retencion,
+    tipoDeDia: porTipoDeDia(porDia),
     umbralLentoMs: UMBRAL_LENTO_MS,
     totales: {
       // El total NO es la suma de las plataformas: quien usa la app en el
@@ -346,7 +394,23 @@ async function resumen({ dias = 30, cuando } = {}) {
         return Math.round(ms / veces);
       })(),
     },
+    // El mismo numero de dias, justo antes de este periodo. La variacion es
+    // null cuando antes no habia nada: un 0 de partida no da un porcentaje,
+    // y el periodo anterior a que esto existiera esta lleno de ceros porque no
+    // se contaba, no porque no viniera nadie.
+    anterior: {
+      desde: anteriores[0],
+      hasta: anteriores[anteriores.length - 1],
+      ...antes,
+    },
   };
+
+  resultado.variacion = {
+    personas: variacion(resultado.totales.personas, antes.personas),
+    peticiones: variacion(resultado.totales.peticiones, antes.peticiones),
+    nuevos: variacion(resultado.totales.nuevos, antes.nuevos),
+  };
+  return resultado;
 }
 
 module.exports = { registrarVisita, resumen, normalizarPlataforma, CADUCIDAD_SEG };
