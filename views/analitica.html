@@ -7,149 +7,268 @@
 <meta name="robots" content="noindex, nofollow, noarchive">
 <title>GalaGO</title>
 <style>
-  :root { color-scheme: light; }
+  /* Los colores van por su papel y no por su nombre, para que el modo oscuro
+     se cambie en un solo sitio. El verde de marca (#259D4E) sirve en los dos:
+     pasa el contraste de 3:1 tanto sobre el blanco como sobre la tarjeta
+     oscura, asi que no hace falta un segundo verde que ya no seria el de la
+     marca. El rojo solo se usa acompañado de una palabra, nunca el color
+     solo. */
+  :root {
+    color-scheme: light;
+    --plano: #F4F6F6;
+    --tarjeta: #FFFFFF;
+    --tinta: #1B2222;
+    --tinta2: #5A6060;
+    --rejilla: #E7EAEA;
+    --base: #C9CECE;
+    --serie: #259D4E;
+    --serie-flojo: rgba(37, 157, 78, 0.14);
+    --mal: #DC3C3D;
+    --borde: rgba(11, 11, 11, 0.08);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      color-scheme: dark;
+      --plano: #141717;
+      --tarjeta: #1D2222;
+      --tinta: #ECEFEF;
+      --tinta2: #9CA4A4;
+      --rejilla: #2A3030;
+      --base: #3A4141;
+      --serie: #259D4E;
+      --serie-flojo: rgba(37, 157, 78, 0.22);
+      --mal: #DC3C3D;
+      --borde: rgba(255, 255, 255, 0.10);
+    }
+  }
+
   * { box-sizing: border-box; }
   body {
-    margin: 0; padding: 28px 20px 60px;
-    font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    color: #1B2222; background: #F4F6F6;
+    margin: 0; padding: 24px 18px 56px;
+    font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    color: var(--tinta); background: var(--plano);
   }
-  main { max-width: 760px; margin: 0 auto; }
-  h1 { font-size: 22px; margin: 0 0 4px; }
-  .sub { color: #8A9090; font-size: 13px; margin: 0 0 22px; }
-  .tarjeta { background: #fff; border-radius: 14px; padding: 20px; margin-bottom: 16px; }
-  .periodos { display: flex; gap: 8px; margin-bottom: 18px; flex-wrap: wrap; }
+  main { max-width: 1120px; margin: 0 auto; transition: opacity 120ms linear; }
+  /* Al recargar se mantiene lo de antes a media luz: ni pantalla en blanco ni
+     salto de maquetacion. */
+  main.cargando { opacity: 0.45; }
+
+  header { margin-bottom: 18px; }
+  h1 { font-size: 20px; margin: 0 0 2px; letter-spacing: -0.01em; }
+  .sub { color: var(--tinta2); font-size: 13px; margin: 0; }
+  .aviso { color: var(--mal); }
+
+  /* Los filtros, en una sola fila y encima de todo lo que recortan. */
+  .filtros { display: flex; gap: 8px; margin: 14px 0 18px; flex-wrap: wrap; }
   button.chip {
-    padding: 7px 16px; border-radius: 80px; border: 1px solid #C9CECE;
-    background: #fff; color: #383A3A; font: inherit; font-size: 13px; cursor: pointer;
+    padding: 7px 15px; border-radius: 80px; border: 1px solid var(--base);
+    background: var(--tarjeta); color: var(--tinta); font: inherit; font-size: 13px;
+    cursor: pointer;
   }
-  button.chip[aria-pressed="true"] { background: #259D4E; border-color: #259D4E; color: #fff; }
-  .total { text-align: center; padding: 8px 0 4px; }
-  .total .n { font-size: 52px; font-weight: 700; color: #259D4E; line-height: 1.05; }
-  .total .q { font-size: 14px; }
-  .total .p { font-size: 12px; color: #8A9090; }
-  h2 { font-size: 15px; margin: 0 0 10px; }
-  table { width: 100%; border-collapse: collapse; }
-  .plat td { padding: 8px 0; border-bottom: 1px solid #EDEDED; }
-  .plat td:last-child { text-align: right; font-weight: 600; }
-  .dias td { padding: 3px 0; font-size: 13px; white-space: nowrap; }
-  .dias td.f { color: #5A6060; width: 92px; }
-  .dias td.n { text-align: right; width: 78px; font-variant-numeric: tabular-nums; }
-  .dias td.n small { color: #8A9090; }
-  .dias td.b { width: 100%; padding: 3px 10px; }
-  .barra { height: 12px; border-radius: 6px; background: #EDEDED; overflow: hidden; }
-  .barra > i { display: block; height: 12px; border-radius: 6px; background: #259D4E; }
-  .nota { font-size: 12px; color: #8A9090; margin: 10px 0 0; }
-  .cifras { display: flex; gap: 14px; text-align: center; }
-  .cifras > div { flex: 1; }
-  .cifras b { display: block; font-size: 26px; font-weight: 700; }
-  .cifras span { font-size: 12px; color: #8A9090; }
-  .mal b { color: #C0392B; }
-  td.cod { text-align: right; font-variant-numeric: tabular-nums; }
-  .aviso { color: #C0392B; }
-  .horas { display: flex; align-items: flex-end; gap: 2px; height: 90px; margin-bottom: 6px; }
-  .horas > div { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; height: 100%; }
-  .horas i { display: block; background: #259D4E; border-radius: 3px 3px 0 0; min-height: 2px; }
-  .horasPie { display: flex; gap: 2px; font-size: 10px; color: #8A9090; }
-  .horasPie > div { flex: 1; text-align: center; }
-  .horasPie > div.off { visibility: hidden; }
-  td.cod small { color: #8A9090; font-variant-numeric: tabular-nums; }
-  @media (prefers-color-scheme: dark) {
-    :root { color-scheme: dark; }
-    body { background: #141717; color: #ECEFEF; }
-    .tarjeta { background: #1D2222; }
-    button.chip { background: #1D2222; border-color: #3A4141; color: #ECEFEF; }
-    .plat td { border-bottom-color: #2A3030; }
-    .barra { background: #2A3030; }
+  button.chip[aria-pressed="true"] { background: var(--serie); border-color: var(--serie); color: #fff; }
+
+  .rejilla { display: grid; grid-template-columns: 1fr; gap: 14px; }
+  @media (min-width: 860px) {
+    .rejilla { grid-template-columns: 1fr 1fr; }
+    .ancha { grid-column: 1 / -1; }
+  }
+
+  .tarjeta {
+    background: var(--tarjeta); border: 1px solid var(--borde);
+    border-radius: 14px; padding: 18px;
+  }
+  .tarjeta h2 { font-size: 13px; font-weight: 600; margin: 0; color: var(--tinta2); }
+  .cabecera { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 14px; }
+  button.verTabla {
+    border: 0; background: none; color: var(--tinta2); font: inherit; font-size: 12px;
+    cursor: pointer; padding: 2px 4px; border-radius: 6px; text-decoration: underline;
+  }
+  .oculto { display: none; }
+
+  /* El numero con el que abre el panel. Uno solo en toda la pagina. */
+  .heroe { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap; }
+  .heroe .n { font-size: 54px; font-weight: 650; line-height: 1; letter-spacing: -0.02em; }
+  .heroe .q { color: var(--tinta2); font-size: 14px; }
+
+  /* Fila de cifras. */
+  .cifras { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; grid-column: 1 / -1; }
+  @media (min-width: 620px) { .cifras { grid-template-columns: repeat(4, 1fr); } }
+  .cifra b { display: block; font-size: 27px; font-weight: 650; line-height: 1.1; }
+  .cifra span { display: block; font-size: 12px; color: var(--tinta2); margin-top: 3px; }
+  .cifra.mal b { color: var(--mal); }
+
+  /* Columnas (horas, dia a dia, retencion). La barra sale de una sola linea de
+     base, con la punta redondeada y el pie cuadrado. */
+  .lienzo { position: relative; height: 128px; }
+  .lineas { position: absolute; inset: 0; pointer-events: none; }
+  .lineas > div { position: absolute; left: 0; right: 0; border-top: 1px solid var(--rejilla); }
+  .lineas > div:first-child { border-top-color: var(--base); }
+  /* z-index para que la etiqueta del eje quede por encima de las barras: las
+     columnas se pintan despues, asi que sin esto una barra alta la tapa. */
+  .lineas span {
+    position: absolute; right: 0; top: -9px; z-index: 2; font-size: 10px; color: var(--tinta2);
+    font-variant-numeric: tabular-nums; background: var(--tarjeta); padding-left: 4px;
+  }
+  .columnas { position: absolute; inset: 0; display: flex; align-items: flex-end; gap: 2px; }
+  /* El boton ocupa todo el hueco (es la zona sensible, que tiene que ser mas
+     grande que la marca), pero la barra se queda en 24px como mucho: una barra
+     que llena su hueco se lee como un bloque de color, no como un dato. */
+  .columnas > button {
+    flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; background: none;
+    display: flex; flex-direction: column; justify-content: flex-end; align-items: center;
+    cursor: default;
+  }
+  .columnas > button > i {
+    display: block; width: 100%; max-width: 24px;
+    background: var(--serie); border-radius: 4px 4px 0 0;
+  }
+  .columnas > button:hover > i, .columnas > button:focus-visible > i { background: var(--tinta); }
+  .columnas > button:focus-visible { outline: 2px solid var(--serie); outline-offset: 2px; border-radius: 4px; }
+  .pie { display: flex; gap: 2px; margin-top: 6px; font-size: 10px; color: var(--tinta2); }
+  .pie > div { flex: 1; min-width: 0; text-align: center; }
+  .pie > div.off { visibility: hidden; }
+
+  /* Lista con barra: un nombre, una cifra, y la barra debajo. */
+  .lista { display: grid; grid-template-columns: minmax(0, 1fr) 72px; gap: 4px 12px; align-items: center; }
+  .lista .nom { font-size: 13px; min-width: 0; overflow-wrap: anywhere; }
+  .lista .val { text-align: right; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .lista .pista { grid-column: 1 / -1; height: 8px; border-radius: 80px; background: var(--serie-flojo); margin-bottom: 8px; }
+  .lista .pista > i { display: block; height: 8px; border-radius: 80px; background: var(--serie); }
+
+  table.tabla { width: 100%; border-collapse: collapse; font-size: 13px; }
+  table.tabla th, table.tabla td { padding: 5px 0; text-align: left; border-bottom: 1px solid var(--rejilla); }
+  table.tabla th { color: var(--tinta2); font-weight: 600; }
+  table.tabla td + td, table.tabla th + th { text-align: right; font-variant-numeric: tabular-nums; }
+
+  .nota { font-size: 12px; color: var(--tinta2); margin: 12px 0 0; }
+  .vacio { font-size: 13px; color: var(--tinta2); }
+
+  /* Un solo globo para toda la pagina. */
+  #globo {
+    position: fixed; z-index: 5; pointer-events: none; opacity: 0;
+    background: var(--tinta); color: var(--plano); font-size: 12px; line-height: 1.35;
+    padding: 6px 9px; border-radius: 8px; white-space: nowrap;
+    transform: translate(-50%, -100%); transition: opacity 90ms linear;
+  }
+  #globo b { font-size: 13px; }
+
+  /* Va al final a proposito: '.heroe' y '.cifras' se declaran mas abajo que el
+     bloque de la rejilla, y con la misma especificidad gana la ultima regla.
+     Puesto arriba, esto no hacia nada.
+     En pantalla ancha el numero grande y las cuatro cifras comparten fila: el
+     heroe solo dejaba medio tablero en blanco. */
+  @media (min-width: 860px) {
+    .heroe { grid-column: span 1; }
+    .cifras { grid-column: span 1; grid-template-columns: 1fr 1fr; }
   }
 </style>
 </head>
 <body>
-<main>
-  <h1>Uso de GalaGO</h1>
-  <p class="sub" id="rango">Cargando…</p>
+<main id="panel">
+  <header>
+    <h1>Uso de GalaGO</h1>
+    <p class="sub" id="rango">Cargando…</p>
+  </header>
 
-  <div class="periodos" id="periodos"></div>
+  <!-- Una sola fila de filtros, encima de todo lo que recorta. -->
+  <div class="filtros" id="filtros"></div>
 
-  <div class="tarjeta total">
-    <div class="n" id="personas">—</div>
-    <div class="q" id="pregunta">personas distintas</div>
-    <div class="p" id="aperturas"></div>
-  </div>
+  <div class="rejilla">
+    <div class="tarjeta heroe">
+      <div class="n" id="personas">—</div>
+      <div class="q">
+        <div id="pregunta">personas distintas</div>
+        <div id="aperturas"></div>
+      </div>
+    </div>
 
-  <div class="tarjeta cifras">
-    <div><b id="nuevos">—</b><span>vienen por primera vez</span></div>
-    <div><b id="errores">—</b><span>peticiones con error</span></div>
-    <div><b id="lentas">—</b><span id="etiquetaLentas">respuestas lentas</span></div>
-  </div>
+    <div class="cifras">
+      <div class="tarjeta cifra"><b id="nuevos">—</b><span>vienen por primera vez</span></div>
+      <div class="tarjeta cifra"><b id="vuelven">—</b><span id="etiquetaVuelven">vuelven al día siguiente</span></div>
+      <div class="tarjeta cifra" id="tarjetaErrores"><b id="errores">—</b><span>peticiones con error</span></div>
+      <div class="tarjeta cifra" id="tarjetaLentas"><b id="lentas">—</b><span id="etiquetaLentas">respuestas lentas</span></div>
+    </div>
 
-  <div class="tarjeta">
-    <h2>Por plataforma</h2>
-    <table class="plat"><tbody id="plataformas"></tbody></table>
-    <p class="nota" id="notaPlataformas" hidden></p>
-  </div>
+    <div class="tarjeta ancha">
+      <div class="cabecera">
+        <h2>A qué hora se usa · peticiones por hora</h2>
+        <button type="button" class="verTabla" data-para="horas">Ver tabla</button>
+      </div>
+      <div id="horas"></div>
+      <div class="oculto" id="horasTabla"></div>
+      <p class="nota">
+        Hora de Galápagos. Son peticiones, no personas: sirve para ver cuándo hay
+        movimiento, que es cuando conviene no estar desplegando. Como la app se
+        descarga todo al arrancar, el pico es el de cuándo se abre, no el de
+        cuándo se usa.
+      </p>
+    </div>
 
-  <div class="tarjeta">
-    <h2>Versión de la app</h2>
-    <table class="plat"><tbody id="versiones"></tbody></table>
-    <p class="nota">
-      Quien se queda en una versión vieja sigue viendo fallos que ya están
-      arreglados. Las versiones suman más que el total por el mismo motivo que
-      las plataformas: alguien puede abrir la app en dos sitios.
-    </p>
-  </div>
+    <div class="tarjeta ancha">
+      <div class="cabecera">
+        <h2>Día a día · personas distintas</h2>
+        <button type="button" class="verTabla" data-para="dias">Ver tabla</button>
+      </div>
+      <div id="dias"></div>
+      <div class="oculto" id="diasTabla"></div>
+      <p class="nota">
+        En la tabla, cuántas venían por primera vez. Un guion es un día del que
+        no hay dato, no un día con cero.
+      </p>
+    </div>
 
-  <div class="tarjeta">
-    <h2>Qué está fallando</h2>
-    <table class="plat"><tbody id="fallos"></tbody></table>
-    <p class="nota">
-      Son respuestas con código 400 o superior. Un 401 suele ser una sesión
-      caducada y es normal; un 500 nunca lo es.
-    </p>
-  </div>
+    <div class="tarjeta ancha">
+      <div class="cabecera">
+        <h2>¿Vuelve la gente? · % que repite al día siguiente</h2>
+        <button type="button" class="verTabla" data-para="retencion">Ver tabla</button>
+      </div>
+      <div id="retencion"></div>
+      <div class="oculto" id="retencionTabla"></div>
+      <p class="nota">
+        Es una estimación sacada de los mismos resúmenes de siempre, sin guardar
+        nada más, así que arrastra su margen de error: con pocos usuarios el
+        número baila y lo que vale es la tendencia.
+      </p>
+    </div>
 
-  <div class="tarjeta">
-    <h2>A qué hora se usa</h2>
-    <div class="horas" id="horas"></div>
-    <div class="horasPie" id="horasPie"></div>
-    <p class="nota">
-      Hora de Galápagos. Son peticiones, no personas: sirve para ver cuándo hay
-      movimiento, que es cuando conviene no estar desplegando.
-    </p>
-  </div>
+    <div class="tarjeta">
+      <h2 class="cabecera">Por plataforma</h2>
+      <div class="lista" id="plataformas"></div>
+      <p class="nota" id="notaPlataformas" hidden></p>
+    </div>
 
-  <div class="tarjeta">
-    <h2>¿Vuelve la gente?</h2>
-    <table class="plat"><tbody id="retencion"></tbody></table>
-    <p class="nota">
-      De la gente de un día, cuánta volvió al día siguiente. Es una estimación
-      a partir de los mismos resúmenes de siempre, así que con pocos usuarios
-      el número baila: mira la tendencia, no el dato suelto.
-    </p>
-  </div>
+    <div class="tarjeta">
+      <h2 class="cabecera">Versión de la app</h2>
+      <div class="lista" id="versiones"></div>
+      <p class="nota">
+        Quien se queda en una versión vieja sigue viendo fallos que ya están
+        arreglados. Suman más que el total por lo mismo que las plataformas.
+      </p>
+    </div>
 
-  <div class="tarjeta">
-    <h2>Qué partes se usan</h2>
-    <table class="plat"><tbody id="rutas"></tbody></table>
-    <p class="nota">
-      Peticiones por zona del backend. Dice dónde merece la pena optimizar y
-      qué se puede tocar con menos miedo.
-    </p>
-  </div>
+    <div class="tarjeta">
+      <h2 class="cabecera">Qué partes se usan</h2>
+      <div class="lista" id="rutas"></div>
+      <p class="nota">
+        Peticiones por zona del backend. Dice dónde merece la pena optimizar y
+        qué se puede tocar con menos miedo.
+      </p>
+    </div>
 
-  <div class="tarjeta">
-    <h2>Qué va lento</h2>
-    <table class="plat"><tbody id="lentitud"></tbody></table>
-    <p class="nota" id="notaLentitud"></p>
-  </div>
+    <div class="tarjeta">
+      <h2 class="cabecera">Qué va lento</h2>
+      <div id="lentitud"></div>
+      <p class="nota" id="notaLentitud"></p>
+    </div>
 
-  <div class="tarjeta">
-    <h2>Día a día</h2>
-    <table class="dias"><tbody id="dias"></tbody></table>
-    <p class="nota">
-      En cada fila: personas, y entre paréntesis cuántas venían por primera vez.
-      Un guion es un día del que no hay dato, no un día con cero.
-    </p>
+    <div class="tarjeta">
+      <h2 class="cabecera">Qué está fallando</h2>
+      <div id="fallos"></div>
+      <p class="nota">
+        Son respuestas con código 400 o superior. Un 401 suele ser una sesión
+        caducada y es normal; un 500 nunca lo es.
+      </p>
+    </div>
   </div>
 
   <p class="nota">
@@ -159,6 +278,8 @@
   </p>
 </main>
 
+<div id="globo" role="status" aria-live="polite"></div>
+
 <script>
 (function () {
   var NOMBRES = { web: 'Web', ios: 'iPhone', android: 'Android', otra: 'Otra' };
@@ -166,6 +287,30 @@
   var SEMANA = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
   var MESES = ['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
   var dias = 30;
+
+  function $(id) {
+    var n = document.getElementById(id);
+    if (!n) throw new Error("falta el id '" + id + "' en la pagina");
+    return n;
+  }
+  function texto(id, valor) { $(id).textContent = valor; }
+
+  // Los nombres y las cifras se meten siempre con textContent: vienen del
+  // servidor, y concatenarlos en innerHTML seria meter datos en el HTML.
+  function nodo(tag, clase, contenido) {
+    var n = document.createElement(tag);
+    if (clase) n.className = clase;
+    if (contenido !== undefined) n.textContent = String(contenido);
+    return n;
+  }
+
+  // 1284 / 12,9 K: un numero largo no cabe en una tarjeta pequeña.
+  function compacto(n) {
+    var v = Number(n) || 0;
+    if (v < 10000) return String(v);
+    if (v < 1000000) return String(Math.round(v / 100) / 10).replace('.', ',') + ' K';
+    return String(Math.round(v / 100000) / 10).replace('.', ',') + ' M';
+  }
 
   // La fecha viene ya en hora de Galapagos: se construye y se lee en UTC para
   // que el navegador no la corra un dia segun donde este.
@@ -175,204 +320,296 @@
     var d = new Date(Date.UTC(p[0], p[1] - 1, p[2]));
     return SEMANA[d.getUTCDay()] + ' ' + p[2] + ' ' + MESES[p[1] - 1];
   }
+  function diaCorto(fecha) {
+    var p = String(fecha).split('-').map(Number);
+    return p[2] ? String(p[2]) : String(fecha);
+  }
 
-  function texto(id, valor) { document.getElementById(id).textContent = valor; }
+  // --- El globo -------------------------------------------------------------
+  // Uno solo para toda la pagina, y nunca es la unica forma de leer un numero:
+  // cada grafico tiene su tabla detras del boton 'Ver tabla', y cada columna
+  // lleva su aria-label.
+  var globo = $('globo');
+  function mostrarGlobo(destino, titulo, valor) {
+    globo.textContent = '';
+    globo.appendChild(nodo('b', null, valor));
+    globo.appendChild(document.createTextNode(' · ' + titulo));
+    var caja = destino.getBoundingClientRect();
+    globo.style.left = (caja.left + caja.width / 2) + 'px';
+    globo.style.top = (caja.top - 8) + 'px';
+    globo.style.opacity = '1';
+  }
+  function esconderGlobo() { globo.style.opacity = '0'; }
 
-  function pintarPeriodos() {
-    var caja = document.getElementById('periodos');
-    caja.innerHTML = '';
+  /**
+   * Un grafico de columnas.
+   *
+   * `valores`: [{ etiqueta, valor, titulo, texto }]. `texto` es lo que se lee
+   * en el globo y en el aria-label, por si lo que se pinta no es lo que se lee
+   * (un porcentaje que puede no existir, por ejemplo).
+   */
+  // El techo del eje, redondeado hacia arriba a 1, 2 o 5 por una potencia de
+  // diez. Si no, el eje dice '4898', que no es un numero que nadie use para
+  // comparar nada.
+  function techo(maximo) {
+    var v = Number(maximo) || 0;
+    if (v <= 0) return 1;
+    var potencia = Math.pow(10, Math.floor(Math.log10(v)));
+    var sobra = v / potencia;
+    var paso = sobra <= 1 ? 1 : sobra <= 2 ? 2 : sobra <= 2.5 ? 2.5 : sobra <= 5 ? 5 : 10;
+    return paso * potencia;
+  }
+
+  function columnas(destino, valores, opciones) {
+    var opc = opciones || {};
+    destino.textContent = '';
+    if (!valores.length) {
+      destino.appendChild(nodo('p', 'vacio', 'Todavía no hay datos.'));
+      return;
+    }
+    var tope = opc.tope || techo(Math.max(1, ...valores.map(function (v) { return Number(v.valor) || 0; })));
+
+    var lienzo = nodo('div', 'lienzo');
+    // Tres lineas de rejilla, finas y solidas, que se quedan atras. La de abajo
+    // es la linea de base, un paso mas marcada.
+    var lineas = nodo('div', 'lineas');
+    [1, 0.5, 0].forEach(function (fraccion) {
+      var l = nodo('div');
+      l.style.bottom = (fraccion * 100) + '%';
+      if (fraccion > 0) {
+        l.appendChild(nodo('span', null,
+          opc.formato ? opc.formato(tope * fraccion) : compacto(Math.round(tope * fraccion))));
+      }
+      lineas.appendChild(l);
+    });
+    lienzo.appendChild(lineas);
+
+    var caja = nodo('div', 'columnas');
+    valores.forEach(function (v) {
+      var valor = Number(v.valor) || 0;
+      var boton = nodo('button');
+      boton.type = 'button';
+      // Una barra visible aunque el valor sea minimo: un dia con una persona y
+      // otro con cero no pueden parecer lo mismo. Y nunca mas del 100%, que se
+      // saldria de la tarjeta.
+      var alto = valor > 0 ? Math.min(1, Math.max(0.025, valor / tope)) : 0;
+      var relleno = nodo('i');
+      relleno.style.height = (alto * 100) + '%';
+      boton.appendChild(relleno);
+      var leyenda = v.texto === undefined ? String(valor) : v.texto;
+      boton.setAttribute('aria-label', v.titulo + ': ' + leyenda);
+      boton.onpointerenter = function () { mostrarGlobo(boton, v.titulo, leyenda); };
+      boton.onfocus = function () { mostrarGlobo(boton, v.titulo, leyenda); };
+      boton.onpointerleave = esconderGlobo;
+      boton.onblur = esconderGlobo;
+      caja.appendChild(boton);
+    });
+    lienzo.appendChild(caja);
+    destino.appendChild(lienzo);
+
+    var pie = nodo('div', 'pie');
+    valores.forEach(function (v, i) {
+      var p = nodo('div', null, v.etiqueta);
+      // Solo algunas: con 24 o 90 columnas los numeros se solapan y no se lee
+      // ninguno.
+      if (!opc.cada || i % opc.cada !== 0) p.className = 'off';
+      pie.appendChild(p);
+    });
+    destino.appendChild(pie);
+  }
+
+  /** Una tabla. Es la gemela de cada grafico: el mismo dato, sin color ni raton. */
+  function tabla(destino, cabeceras, filas) {
+    destino.textContent = '';
+    var t = nodo('table', 'tabla');
+    var cab = t.createTHead().insertRow();
+    cabeceras.forEach(function (c) { cab.appendChild(nodo('th', null, c)); });
+    var cuerpo = t.createTBody();
+    filas.forEach(function (fila) {
+      var f = cuerpo.insertRow();
+      fila.forEach(function (c) { f.appendChild(nodo('td', null, c)); });
+    });
+    destino.appendChild(t);
+  }
+
+  /** Una lista con barra: nombre, cifra, y la barra debajo. */
+  function listaConBarra(destino, filas) {
+    destino.textContent = '';
+    if (!filas.length) {
+      destino.appendChild(nodo('p', 'vacio', 'Todavía no hay datos.'));
+      return;
+    }
+    var tope = Math.max(1, ...filas.map(function (f) { return Number(f.valor) || 0; }));
+    filas.forEach(function (f) {
+      destino.appendChild(nodo('div', 'nom', f.nombre));
+      destino.appendChild(nodo('div', 'val', f.texto === undefined ? compacto(f.valor) : f.texto));
+      var pista = nodo('div', 'pista');
+      var relleno = nodo('i');
+      relleno.style.width = (Math.min(1, Math.max(0, (Number(f.valor) || 0) / tope)) * 100) + '%';
+      pista.appendChild(relleno);
+      destino.appendChild(pista);
+    });
+  }
+
+  function pintarFiltros() {
+    var caja = $('filtros');
+    caja.textContent = '';
     PERIODOS.forEach(function (n) {
-      var b = document.createElement('button');
-      b.className = 'chip';
+      var b = nodo('button', 'chip', n + ' días');
       b.type = 'button';
-      b.textContent = n + ' días';
       b.setAttribute('aria-pressed', String(n === dias));
-      b.onclick = function () { dias = n; pintarPeriodos(); cargar(); };
+      b.onclick = function () { dias = n; pintarFiltros(); cargar(); };
       caja.appendChild(b);
     });
   }
 
+  // Los botones de 'Ver tabla' se enganchan una sola vez, no en cada pintada.
+  Array.prototype.forEach.call(document.querySelectorAll('.verTabla'), function (boton) {
+    boton.onclick = function () {
+      var grafico = $(boton.getAttribute('data-para'));
+      var suTabla = $(boton.getAttribute('data-para') + 'Tabla');
+      var mostrando = grafico.classList.contains('oculto');
+      grafico.classList.toggle('oculto', !mostrando);
+      suTabla.classList.toggle('oculto', mostrando);
+      boton.textContent = mostrando ? 'Ver tabla' : 'Ver gráfico';
+    };
+  });
+
   function pintar(datos) {
     texto('rango', datos.desde + ' → ' + datos.hasta);
-    texto('personas', datos.totales.personas);
+    $('rango').className = 'sub';
+    texto('personas', compacto(datos.totales.personas));
     texto('pregunta', 'personas distintas en ' + dias + ' días');
-    texto('aperturas', datos.totales.peticiones + ' aperturas en total');
-    texto('nuevos', datos.totales.nuevos);
-    texto('errores', datos.totales.errores);
-    var umbral = Number(datos.umbralLentoMs) || 1000;
-    texto('lentas', datos.totales.lentas === undefined ? '—' : datos.totales.lentas);
-    texto('etiquetaLentas', 'respuestas de más de ' + (umbral / 1000) + ' s');
-    document.getElementById('lentas').parentNode.className =
-      Number(datos.totales.lentas) > 0 ? 'mal' : '';
-    // En rojo solo si los hay: un cero en rojo asusta sin motivo.
-    document.getElementById('errores').parentNode.className =
-      datos.totales.errores > 0 ? 'mal' : '';
+    texto('aperturas', compacto(datos.totales.peticiones) + ' aperturas en total');
+    texto('nuevos', compacto(datos.totales.nuevos));
 
+    var umbral = Number(datos.umbralLentoMs) || 1000;
+    texto('errores', compacto(datos.totales.errores));
+    texto('lentas', datos.totales.lentas === undefined ? '—' : compacto(datos.totales.lentas));
+    texto('etiquetaLentas', 'respuestas de más de ' + umbral / 1000 + ' s');
+    // En rojo solo si los hay, y siempre con la palabra al lado: el color no es
+    // nunca lo unico que dice que algo va mal.
+    $('tarjetaErrores').className = 'tarjeta cifra' + (datos.totales.errores > 0 ? ' mal' : '');
+    $('tarjetaLentas').className = 'tarjeta cifra' + (Number(datos.totales.lentas) > 0 ? ' mal' : '');
+
+    // Cuanta gente vuelve, en una cifra: la media de los dias que tienen dato.
+    var retencion = datos.retencion || [];
+    var conDato = retencion.filter(function (r) { return r.porcentaje !== null && r.porcentaje !== undefined; });
+    texto('vuelven', conDato.length
+      ? Math.round(conDato.reduce(function (s, r) { return s + r.porcentaje; }, 0) / conDato.length) + '%'
+      : '—');
+    texto('etiquetaVuelven', conDato.length ? 'vuelven al día siguiente (media)' : 'aún no se puede calcular');
+
+    // --- A que hora se usa ---------------------------------------------------
+    var horas = datos.horas || [];
+    columnas($('horas'), horas.map(function (h) {
+      return {
+        etiqueta: h.hora,
+        valor: h.peticiones,
+        titulo: h.hora + ':00',
+        texto: compacto(h.peticiones) + ' peticiones',
+      };
+    }), { cada: 3 });
+    tabla($('horasTabla'), ['Hora', 'Peticiones'],
+      horas.map(function (h) { return [h.hora + ':00', compacto(h.peticiones)]; }));
+
+    // --- Dia a dia -----------------------------------------------------------
+    var porDia = datos.porDia || [];
+    columnas($('dias'), porDia.map(function (f) {
+      return {
+        etiqueta: diaCorto(f.fecha),
+        valor: f.personasTotal,
+        titulo: nombreDelDia(f.fecha),
+        texto: (Number(f.personasTotal) || 0) + ' personas',
+      };
+    }), { cada: Math.max(1, Math.ceil(Math.max(1, porDia.length) / 12)) });
+    tabla($('diasTabla'), ['Día', 'Personas', 'Nuevas'], porDia.slice().reverse().map(function (f) {
+      // null no es cero: 'no hay dato de ese dia' y 'ese dia no vino nadie' son
+      // cosas distintas, y pintar un cero donde no hay dato es inventarse una
+      // respuesta.
+      var nuevos = f.nuevos === null || f.nuevos === undefined ? '–' : f.nuevos;
+      return [nombreDelDia(f.fecha), Number(f.personasTotal) || 0, nuevos];
+    }));
+
+    // --- Vuelve la gente -----------------------------------------------------
+    columnas($('retencion'), retencion.map(function (r) {
+      var hay = r.porcentaje !== null && r.porcentaje !== undefined;
+      return {
+        etiqueta: diaCorto(r.fecha),
+        valor: hay ? r.porcentaje : 0,
+        titulo: nombreDelDia(r.fecha) + ' → ' + nombreDelDia(r.siguiente),
+        // Sin nadie el primer dia no hay porcentaje posible, y un 0% se leeria
+        // como 'no volvio nadie' en vez de 'no habia nadie'.
+        texto: hay ? r.porcentaje + '% (' + r.vuelven + ' de ' + r.personas + ')' : 'sin dato',
+      };
+    }), {
+      // Escala fija de 0 a 100: un 30% tiene que parecer un 30% aunque sea el
+      // maximo del periodo.
+      tope: 100,
+      cada: Math.max(1, Math.ceil(Math.max(1, retencion.length) / 12)),
+      formato: function (v) { return Math.round(v) + '%'; },
+    });
+    tabla($('retencionTabla'), ['Día', 'Vuelven', 'De'], retencion.slice().reverse().map(function (r) {
+      var hay = r.porcentaje !== null && r.porcentaje !== undefined;
+      return [nombreDelDia(r.fecha), hay ? r.porcentaje + '%' : '–', r.personas];
+    }));
+
+    // --- Por plataforma ------------------------------------------------------
     var porPlataforma = datos.totales.personasPorPlataforma || {};
     var lista = Object.keys(porPlataforma)
       .map(function (k) { return { clave: k, personas: Number(porPlataforma[k]) || 0 }; })
       .filter(function (p) { return p.personas > 0; })
       .sort(function (a, b) { return b.personas - a.personas; });
-
-    var tbody = document.getElementById('plataformas');
-    tbody.innerHTML = '';
-    if (!lista.length) {
-      var vacio = tbody.insertRow();
-      vacio.insertCell().textContent = 'Todavía no hay visitas registradas.';
-    }
-    lista.forEach(function (p) {
-      var fila = tbody.insertRow();
-      fila.insertCell().textContent = NOMBRES[p.clave] || p.clave;
-      fila.insertCell().textContent = p.personas;
-    });
+    listaConBarra($('plataformas'), lista.map(function (p) {
+      return { nombre: NOMBRES[p.clave] || p.clave, valor: p.personas };
+    }));
 
     // Que el desglose sume mas que el total es correcto: quien usa el movil y
     // la web cuenta una vez en el total y dos aqui. Sin decirlo, cuadrar las
     // cifras a mano parece imposible y da la sensacion de que esto esta roto.
     var suma = lista.reduce(function (s, p) { return s + p.personas; }, 0);
-    var nota = document.getElementById('notaPlataformas');
+    var nota = $('notaPlataformas');
     nota.hidden = !(suma > Number(datos.totales.personas));
     nota.textContent =
       'Las plataformas suman más que el total porque hay gente que usa GalaGO en el ' +
       'móvil y en la web: ahí cuenta dos veces, y en el total una.';
 
-    // Versiones de la app.
-    var versiones = document.getElementById('versiones');
-    versiones.innerHTML = '';
-    if (!datos.versiones || !datos.versiones.length) {
-      versiones.insertRow().insertCell().textContent = 'Todavía no hay datos de versión.';
-    }
-    (datos.versiones || []).forEach(function (v) {
-      var fila = versiones.insertRow();
-      fila.insertCell().textContent =
-        (NOMBRES[v.plataforma] || v.plataforma) + ' · ' +
-        (v.version === 'otra' ? 'sin identificar' : v.version);
-      fila.insertCell().textContent = v.personas;
-    });
+    // --- Versiones -----------------------------------------------------------
+    listaConBarra($('versiones'), (datos.versiones || []).map(function (v) {
+      return {
+        nombre: (NOMBRES[v.plataforma] || v.plataforma) + ' · ' +
+          (v.version === 'otra' ? 'sin identificar' : v.version),
+        valor: v.personas,
+      };
+    }));
 
-    // Que esta fallando.
-    var fallos = document.getElementById('fallos');
-    fallos.innerHTML = '';
-    if (!datos.errores || !datos.errores.length) {
-      fallos.insertRow().insertCell().textContent = 'Ni un error en todo el periodo.';
-    }
-    (datos.errores || []).forEach(function (e) {
-      var fila = fallos.insertRow();
-      fila.insertCell().textContent = e.grupo;
-      var cod = fila.insertCell();
-      cod.className = 'cod';
-      cod.textContent = e.codigo + ' · ' + e.veces;
-    });
+    // --- Que partes se usan ---------------------------------------------------
+    listaConBarra($('rutas'), (datos.rutas || []).map(function (r) {
+      return { nombre: r.grupo, valor: r.veces };
+    }));
 
-    // A que hora se usa. Mismo cuidado que en las barras de abajo: nunca se
-    // divide por cero y nunca se pasa del 100%.
-    var horas = datos.horas || [];
-    var topeHora = Math.max(1, ...horas.map(function (h) { return Number(h.peticiones) || 0; }));
-    var cajaHoras = document.getElementById('horas');
-    var pieHoras = document.getElementById('horasPie');
-    cajaHoras.innerHTML = '';
-    pieHoras.innerHTML = '';
-    horas.forEach(function (h) {
-      var veces = Number(h.peticiones) || 0;
-      var col = document.createElement('div');
-      var barra = document.createElement('i');
-      barra.style.height = (veces ? Math.min(1, Math.max(0.03, veces / topeHora)) * 100 : 0) + '%';
-      barra.title = h.hora + ':00 · ' + veces + ' peticiones';
-      col.appendChild(barra);
-      cajaHoras.appendChild(col);
-      // Solo cada tres horas: con las 24 no cabe ningun numero y se solapan.
-      var pie = document.createElement('div');
-      pie.textContent = h.hora;
-      if (h.hora % 3 !== 0) pie.className = 'off';
-      pieHoras.appendChild(pie);
-    });
-
-    // Vuelve la gente.
-    var retencion = document.getElementById('retencion');
-    retencion.innerHTML = '';
-    var pares = (datos.retencion || []).slice().reverse();
-    if (!pares.length) {
-      retencion.insertRow().insertCell().textContent = 'Hacen falta al menos dos días.';
-    }
-    pares.forEach(function (r) {
-      var fila = retencion.insertRow();
-      fila.insertCell().textContent =
-        nombreDelDia(r.fecha) + ' → ' + nombreDelDia(r.siguiente);
-      var celda = fila.insertCell();
-      celda.className = 'cod';
-      // Sin nadie el primer dia no hay porcentaje posible, y un 0% ahi se
-      // leeria como 'no volvio nadie' en vez de 'no habia nadie'.
-      celda.innerHTML =
-        r.porcentaje === null || r.porcentaje === undefined
-          ? '–'
-          : r.porcentaje + '% <small>(' + r.vuelven + ' de ' + r.personas + ')</small>';
-    });
-
-    // Que partes se usan.
-    var rutas = document.getElementById('rutas');
-    rutas.innerHTML = '';
-    if (!datos.rutas || !datos.rutas.length) {
-      rutas.insertRow().insertCell().textContent = 'Todavía no hay peticiones registradas.';
-    }
-    (datos.rutas || []).forEach(function (r) {
-      var fila = rutas.insertRow();
-      fila.insertCell().textContent = r.grupo;
-      fila.insertCell().textContent = r.veces;
-    });
-
-    // Que va lento.
-    var lentitud = document.getElementById('lentitud');
-    lentitud.innerHTML = '';
-    if (!datos.lentitud || !datos.lentitud.length) {
-      lentitud.insertRow().insertCell().textContent = 'Todavía no hay tiempos registrados.';
-    }
-    (datos.lentitud || []).forEach(function (f) {
-      var fila = lentitud.insertRow();
-      fila.insertCell().textContent = f.grupo;
-      var celda = fila.insertCell();
-      celda.className = 'cod';
-      celda.innerHTML =
-        f.media + ' ms' +
-        (f.lentas > 0 ? ' <small>· ' + f.lentas + ' lentas</small>' : '');
-    });
-    texto(
-      'notaLentitud',
+    // --- Que va lento ----------------------------------------------------------
+    var lentitud = datos.lentitud || [];
+    tabla($('lentitud'), ['Zona', 'Media', 'Lentas'], lentitud.length
+      ? lentitud.map(function (f) { return [f.grupo, f.media + ' ms', f.lentas || 0]; })
+      : [['Todavía no hay tiempos registrados.', '', '']]);
+    texto('notaLentitud',
       'Media de lo que tarda el servidor en responder, y cuántas pasaron de ' +
-        umbral / 1000 + ' s. No incluye la red ni lo que tarde el teléfono en pintar, ' +
-        'así que algo rápido aquí puede seguir sintiéndose lento con mala cobertura. ' +
-        'La media del periodo entero es de ' + (datos.totales.mediaMs || 0) + ' ms.'
-    );
+      umbral / 1000 + ' s. No incluye la red ni lo que tarde el teléfono en pintar, ' +
+      'así que algo rápido aquí puede seguir sintiéndose lento con mala cobertura. ' +
+      'La media del periodo entero es de ' + (datos.totales.mediaMs || 0) + ' ms.');
 
-    // Nunca se divide por cero: con todo a cero saldria un ancho 'NaN%'.
-    var maximo = Math.max(1, ...datos.porDia.map(function (f) { return Number(f.personasTotal) || 0; }));
-    var cuerpo = document.getElementById('dias');
-    cuerpo.innerHTML = '';
-    datos.porDia.slice().reverse().forEach(function (f) {
-      var personas = Number(f.personasTotal) || 0;
-      // Un minimo visible: un dia con una persona y otro con cero no pueden
-      // parecer lo mismo. Y nunca mas de 100%, que se saldria de la tarjeta.
-      var ancho = personas ? Math.min(1, Math.max(0.04, personas / maximo)) : 0;
-      var fila = cuerpo.insertRow();
-      fila.insertCell().outerHTML = '<td class="f">' + nombreDelDia(f.fecha) + '</td>';
-      var celda = fila.insertCell();
-      celda.className = 'b';
-      var barra = document.createElement('div');
-      barra.className = 'barra';
-      var relleno = document.createElement('i');
-      relleno.style.width = (ancho * 100) + '%';
-      barra.appendChild(relleno);
-      celda.appendChild(barra);
-      // null no es cero: 'no hay dato de ese dia' y 'ese dia no vino nadie'
-      // son cosas distintas, y pintar un cero donde no hay dato es
-      // inventarse una respuesta.
-      var nuevos = f.nuevos === null || f.nuevos === undefined ? '–' : f.nuevos;
-      fila.insertCell().outerHTML =
-        '<td class="n">' + personas + ' <small>(' + nuevos + ')</small></td>';
-    });
+    // --- Que esta fallando -------------------------------------------------------
+    var errores = datos.errores || [];
+    tabla($('fallos'), ['Zona', 'Código', 'Veces'], errores.length
+      ? errores.map(function (e) { return [e.grupo, e.codigo, e.veces]; })
+      : [['Ni un error en todo el periodo.', '', '']]);
   }
 
   function cargar() {
-    texto('rango', 'Cargando…');
+    // Se mantiene lo de antes a media luz mientras llega lo nuevo: ni pantalla
+    // en blanco ni salto de maquetacion.
+    $('panel').classList.add('cargando');
     // La cookie va sola: la clave no vuelve a aparecer en ninguna URL.
     fetch('/api/v1/analitica/datos?dias=' + dias, { credentials: 'same-origin' })
       .then(function (r) {
@@ -381,13 +618,14 @@
       })
       .then(pintar)
       .catch(function () {
-        var p = document.getElementById('rango');
+        var p = $('rango');
         p.className = 'sub aviso';
         p.textContent = 'No se pudieron cargar los números. Vuelve a entrar con la clave.';
-      });
+      })
+      .then(function () { $('panel').classList.remove('cargando'); });
   }
 
-  pintarPeriodos();
+  pintarFiltros();
   cargar();
 })();
 </script>

@@ -86,7 +86,7 @@ se cuenta dos veces. Sumar las columnas da un numero mas alto y falso.
 
     npm test
 
-Cuatro scripts, 78 comprobaciones. No necesitan Redis ni Airtable:
+Cuatro scripts, 91 comprobaciones. No necesitan Redis ni Airtable:
 
 - `verificar-analitica.js`: la logica de los numeros (fechas, plataformas,
   versiones, rutas, gente nueva).
@@ -98,7 +98,9 @@ Cuatro scripts, 78 comprobaciones. No necesitan Redis ni Airtable:
 - `verificar-panel.js`: la puerta, con un servidor de verdad.
 - `verificar-dibujo.js`: que el panel se pinta. Es una pagina suelta sin
   herramientas detras, asi que un id mal escrito la deja en blanco sin dar
-  error en ningun sitio.
+  error en ningun sitio; peor aun, el panel envuelve el dibujo en un .catch(),
+  asi que el fallo se traga solo y parece un problema de la clave. Los ids del
+  DOM de mentira salen de la propia pagina, no de una lista escrita a mano.
 
 El doble de Redis de `verificar-resumen.js` responde lo mismo que Redis de
 verdad en lo que importa (un EXPIRE sobre una clave que existe devuelve 1, no
