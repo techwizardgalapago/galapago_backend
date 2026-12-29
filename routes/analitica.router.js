@@ -15,7 +15,7 @@ const express = require("express");
 const path = require("node:path");
 
 const { config } = require("../config/config");
-const { resumen } = require("../services/analitica.service");
+const { resumen, apuntarVista } = require("../services/analitica.service");
 const { claveCorrecta, claveDePeticion } = require("../libs/analitica.acceso");
 
 const router = express.Router();
@@ -69,6 +69,40 @@ router.get("/datos", conClave, async (req, res, next) => {
     res.json(await resumen({ dias }));
   } catch (error) {
     next(error);
+  }
+});
+
+/**
+ * La app dice que ficha ha abierto alguien.
+ *
+ *   POST /api/v1/analitica/evento  { tipo, id, titulo }
+ *
+ * Es el unico sitio de toda la analitica donde alguien de fuera escribe a
+ * proposito, asi que va cerrado por defecto:
+ *
+ *  - 'tipo' sale de una lista cerrada y el 'id' tiene que ser un id de
+ *    Airtable. Sin las dos cosas no entra nada.
+ *  - Un dia no puede guardar mas de unos cientos de fichas distintas, asi que
+ *    el hash no crece sin limite por mucho que insistan.
+ *  - La respuesta es SIEMPRE 204, se haya apuntado o no. Un 400 para lo que no
+ *    pasa el filtro seria un modo de ir probando hasta dar con lo que si entra.
+ *  - No lleva sesion. No hace falta saber quien abrio la ficha, solo cuantas
+ *    veces se abrio, y pedir el token convertiria esto en algo que solo cuenta
+ *    a quien ha iniciado sesion.
+ *
+ * Lo que si puede hacer quien quiera: inflar la cuenta de una ficha que
+ * exista. Es lo mismo que ya pasa con el resto de los numeros (cualquiera
+ * puede llamar a la API muchas veces) y vale lo que vale un panel interno.
+ */
+router.post("/evento", async (req, res) => {
+  // Se responde antes de escribir: la app no debe esperar por esto, y si Redis
+  // esta caido la pantalla tiene que abrirse igual.
+  res.status(204).end();
+  try {
+    const { tipo, id, titulo } = req.body || {};
+    await apuntarVista({ tipo, id, titulo, cuando: new Date() });
+  } catch (error) {
+    console.log("analitica: no se pudo apuntar la vista:", error.message);
   }
 });
 

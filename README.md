@@ -61,6 +61,38 @@ contaba, no porque no viniera nadie.
 
 Las claves caducan a los 400 dias.
 
+#### Que fichas se miran
+
+La app se descarga todo al arrancar y luego navega desde su copia local, asi que
+abrir un evento o un local no genera ni una peticion. Para verlo hay que pedirselo
+a la app, y eso es lo que hace `POST /api/v1/analitica/evento`:
+
+```
+{ "tipo": "evento" | "local" | "sitio", "id": "rec...", "titulo": "Fiestas de..." }
+```
+
+Se guarda un contador por ficha y dia (`analitica:{galago-analitica}:vistas:FECHA`,
+un hash con `tipo|id` de campo) y el nombre en un hash aparte, una sola vez por
+ficha. El nombre lo manda el cliente: resolverlo contra Airtable costaria una
+consulta por ficha y Airtable limita a ~5 por segundo, asi que pintar veinte
+nombres serian cuarenta peticiones por carga del panel. Lo que identifica a la
+ficha es el id; el titulo es solo la etiqueta, y si una ficha se renombra el panel
+puede seguir enseñando el viejo hasta que caduque.
+
+Es el unico sitio donde se escribe sin sesion, asi que esta acotado por los
+cuatro lados: el `tipo` es una lista cerrada, el `id` tiene que tener forma de
+id de Airtable (`rec` + 10-20 alfanumericos), el titulo se recorta a 60
+caracteres, y un dia no admite mas de 500 fichas distintas (se comprueba con
+`HEXISTS` + `HLEN` antes de crear un campo nuevo; sumar a una ficha que ya esta
+no hace crecer el hash, asi que eso nunca se corta). Responde **204 siempre**,
+tambien a lo que rechaza: un 400 convertiria el endpoint en un oraculo para
+averiguar que ids existen. Lo que si se puede es inflar la cuenta de una ficha
+que ya existe, igual que se puede inflar cualquier otro numero del panel.
+
+La app lo manda desde `useApuntarVista`, que espera a tener el nombre (el id
+llega antes, por la URL) y apunta una vez por ficha: ni bloquea la pantalla ni
+puede romperla, y no va con el ningun dato de quien mira.
+
 ### Verlo
 
 En el navegador, una sola vez:
@@ -130,8 +162,11 @@ pasaba igual estando el codigo mal.
   inventadas; cada una le cuesta una peticion, asi que el daño es cosmetico. Si
   llega a pasar, se corta con un limite de peticiones.
 - La app descarga todo al arrancar y luego navega desde su copia local, asi que
-  el servidor ve quien abre la app, no que mira dentro. Saber que eventos se
-  miran mas exigiria que la app lo dijera a proposito.
+  de las peticiones solo se deduce quien abre la app, no que mira dentro. Lo que
+  se mira sale del aviso que manda la app al abrir una ficha, y por eso esos
+  numeros solo existen desde las versiones que lo mandan.
+- El nombre de una ficha lo manda el cliente, asi que es una etiqueta, no un
+  dato de confianza. El id si lo es.
 - Lo que se cuenta son peticiones a la API, no aperturas de la app: cada vez
   que arranca se descarga todo, o sea varias peticiones de golpe. La media por
   persona ronda las 20, asi que llamarlas aperturas multiplicaba el uso real

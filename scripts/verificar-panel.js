@@ -19,11 +19,18 @@ process.env.ANALITICA_CLAVE = "clave-secreta-de-prueba";
 const ruta = require.resolve("../services/analitica.service.js");
 require.cache[ruta] = {
   id: ruta, filename: ruta, loaded: true,
-  exports: { resumen: async ({ dias }) => ({ desde: "a", hasta: "b", porDia: [], totales: { personas: 7, personasPorPlataforma: {}, peticiones: 9 }, dias }) },
+  exports: {
+    resumen: async ({ dias }) => ({ desde: "a", hasta: "b", porDia: [], totales: { personas: 7, personasPorPlataforma: {}, peticiones: 9 }, dias }),
+    // Guarda lo que le llega, para ver que pasa el filtro y que no.
+    apuntarVista: async (datos) => { apuntadas.push(datos); return true; },
+  },
 };
+
+const apuntadas = [];
 
 const router = require("../routes/analitica.router.js");
 const app = express();
+app.use(express.json());
 app.use("/api/v1/analitica", router);
 
 const servidor = app.listen(0, async () => {
@@ -94,6 +101,60 @@ const servidor = app.listen(0, async () => {
     assert.equal((await (await fetch(`${base}/datos?dias=-5`, { headers: { cookie } })).json()).dias, 1);
     assert.equal((await (await fetch(`${base}/datos?dias=0`, { headers: { cookie } })).json()).dias, 1);
   });
+  // --- El endpoint que la app si llama --------------------------------------
+
+  const mandar = (cuerpo) =>
+    fetch(`${base}/evento`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(cuerpo),
+    });
+
+  await ok("apuntar una ficha no pide clave ni sesion", async () => {
+    apuntadas.length = 0;
+    const r = await mandar({ tipo: "evento", id: "recABC1234567890", titulo: "Fiesta" });
+    assert.equal(r.status, 204);
+    assert.equal((await r.text()).length, 0, "no devuelve cuerpo");
+    // Se responde antes de escribir, asi que hay que darle un respiro.
+    await new Promise((listo) => setTimeout(listo, 20));
+    assert.equal(apuntadas.length, 1);
+    assert.equal(apuntadas[0].tipo, "evento");
+    assert.equal(apuntadas[0].id, "recABC1234567890");
+  });
+
+  await ok("lo que no pasa el filtro responde 204 igual, no 400", async () => {
+    // Un 400 para lo que no entra seria un modo de ir probando hasta dar con
+    // lo que si: desde fuera, todo tiene que responder lo mismo.
+    for (const cuerpo of [
+      { tipo: "inventado", id: "recABC1234567890" },
+      { tipo: "evento", id: "aaa1" },
+      {},
+      { tipo: "evento" },
+    ]) {
+      const r = await mandar(cuerpo);
+      assert.equal(r.status, 204, JSON.stringify(cuerpo) + " responde " + r.status);
+    }
+  });
+
+  await ok("un cuerpo roto no tumba el servidor", async () => {
+    const r = await fetch(`${base}/evento`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: "{esto no es json",
+    });
+    // express.json responde 400 solo; lo que importa es que siga en pie.
+    assert.ok([204, 400, 500].includes(r.status), "responde " + r.status);
+    const vivo = await mandar({ tipo: "local", id: "recXYZ1234567890" });
+    assert.equal(vivo.status, 204);
+  });
+
+  await ok("el panel sigue necesitando la clave; apuntar no", async () => {
+    // Que haya una ruta abierta no puede abrir las demas.
+    assert.equal((await fetch(base)).status, 404);
+    assert.equal((await fetch(`${base}/datos`)).status, 404);
+  });
+
+
 
   servidor.close();
 });

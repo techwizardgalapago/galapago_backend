@@ -134,6 +134,12 @@ const payload = {
     { fecha: "2026-12-01", siguiente: "2026-12-02", personas: 10, vuelven: 3, porcentaje: 30 },
     { fecha: "2026-12-02", siguiente: "2026-12-03", personas: 0, vuelven: 0, porcentaje: null },
   ],
+  fichas: [
+    { tipo: "evento", id: "recAAAAAAAAAAAAAA", titulo: "Fiesta de la Isla", veces: 31 },
+    { tipo: "local", id: "recBBBBBBBBBBBBBB", titulo: "El Muelle", veces: 12 },
+    // Una ficha que se abrio pero de la que no se guardo el nombre.
+    { tipo: "sitio", id: "recCCCCCCCCCCCCCC", titulo: "", veces: 4 },
+  ],
   umbralLentoMs: 1000,
   tipoDeDia: {
     laborables: { dias: 2, personas: 24, media: 12 },
@@ -172,6 +178,7 @@ const vacio = {
   versiones: [], errores: [],
   horas: Array.from({ length: 24 }, (_, h) => ({ hora: h, peticiones: 0 })),
   rutas: [], lentitud: [],
+  fichas: [],
   retencion: payload.retencion.map((r) => ({ ...r, personas: 0, vuelven: 0, porcentaje: null })),
   tipoDeDia: { laborables: { dias: 0, personas: 0, media: 0 }, finde: { dias: 0, personas: 0, media: 0 } },
   anterior: { desde: "2026-11-28", hasta: "2026-11-30", personas: 0, peticiones: 0, nuevos: null },
@@ -383,6 +390,23 @@ const vacio = {
     assert.ok(dias.includes("–"), "un nuevos null tiene que ser un guion: " + dias);
   });
 
+  prueba("las fichas mas abiertas salen en orden y con su tipo en castellano", () => {
+    const filas = hijos("fichas", "table")[0].children[1].children;
+    assert.equal(filas.length, 3);
+    assert.deepEqual(
+      filas[0].children.map((c) => String(c.textContent)),
+      ["Evento", "Fiesta de la Isla", "31"]
+    );
+    assert.equal(filas[1].children[0].textContent, "Local");
+  });
+
+  prueba("una ficha sin nombre guardado sale igual, con su id", () => {
+    // Si se cayera de la tabla, el total de la tarjeta mentiria.
+    const filas = hijos("fichas", "table")[0].children[1].children;
+    const ultima = filas[2].children.map((c) => String(c.textContent));
+    assert.deepEqual(ultima, ["Sitio", "recCCCCCCCCCCCCCC", "4"]);
+  });
+
   console.log("\nRecien desplegado, con todo a cero");
   montado = await montar(vacio);
   nodos = montado.nodos;
@@ -436,6 +460,12 @@ const vacio = {
       const texto = $(id).textContent;
       assert.ok(texto.length > 10, id + ": no dice nada (" + texto + ")");
     });
+  });
+
+  prueba("sin ninguna ficha abierta lo dice, no deja la tabla sola", () => {
+    const filas = hijos("fichas", "table")[0].children[1].children;
+    assert.equal(filas.length, 1);
+    assert.match(filas[0].children[0].textContent, /ninguna ficha/);
   });
 
   console.log(`\n${hechas} comprobaciones pasadas${process.exitCode ? " (con fallos)" : ""}\n`);

@@ -76,6 +76,8 @@ let fotosGuardadas = [];
 const redisClient = {
   pipeline: hacerTuberia,
   pfcount: async (...claves) => ejecutar("pfcount", claves),
+  hgetall: async (clave) => ejecutar("hgetall", [clave]),
+  hexists: async (clave, campo) => ejecutar("hexists", [clave, campo]),
   set: async (clave, valor) => { fotosGuardadas.push([clave, valor]); return "OK"; },
 };
 
@@ -85,7 +87,7 @@ require.cache[rutaRedis] = {
   exports: { redisClient, getOrSetCache: async (k, cb) => cb(), invalidateCache: async () => {}, invalidateKeys: async () => {} },
 };
 
-const { resumen, registrarVisita } = require("../services/analitica.service");
+const { resumen, registrarVisita, apuntarVista } = require("../services/analitica.service");
 const { variacion } = require("../services/analitica.puro");
 const {
   clavePersonas,
@@ -97,6 +99,10 @@ const {
   claveHistorico,
   claveHoras,
   claveRutas,
+  claveVistas,
+  claveTitulos,
+  miembroDeVista,
+  LIMITE_FICHAS_DIA,
   claveLentitud,
   campoLentitud,
   miembroDeVersion,
@@ -155,6 +161,19 @@ const prueba = async (nombre, fn) => {
   // Union de los dos dias, para la retencion: 11+12+21+22 = 66 por separado,
   // pero el doble suma las claves, asi que la union sale 66 y no hay
   // solapamiento. Se comprueba el recorte, no un numero inventado.
+  // Fichas miradas hoy y ayer, y sus nombres.
+  responder("hgetall", claveVistas(HOY), {
+    [miembroDeVista("evento", "recEVENTO111111")]: "7",
+    [miembroDeVista("local", "recLOCAL2222222")]: "3",
+    [miembroDeVista("sitio", "recSITIO3333333")]: "1",
+  });
+  responder("hgetall", claveVistas(AYER), {
+    [miembroDeVista("evento", "recEVENTO111111")]: "2",
+  });
+  responder("hgetall", claveTitulos(), {
+    [miembroDeVista("evento", "recEVENTO111111")]: "Fiesta de la Isla",
+    [miembroDeVista("local", "recLOCAL2222222")]: "Bar Pepe",
+  });
   // Versiones vistas hoy.
   responder("smembers", claveVersionesDelDia(HOY), [miembroDeVersion("ios", "1.0.0")]);
   responder("pfcount", clavePersonasVersion("ios", "1.0.0", HOY), 22);
@@ -273,6 +292,22 @@ const prueba = async (nombre, fn) => {
     assert.equal(datos.tipoDeDia.finde.media, datos.porDia[1].personasTotal);
   });
 
+  await prueba("las fichas se suman entre dias y salen de mas a menos", () => {
+    assert.equal(datos.fichas.length, 3);
+    assert.deepEqual(datos.fichas[0], {
+      tipo: "evento", id: "recEVENTO111111", titulo: "Fiesta de la Isla", veces: 9,
+    });
+    assert.equal(datos.fichas[1].titulo, "Bar Pepe");
+  });
+
+  await prueba("una ficha sin nombre guardado sigue saliendo, con su id", () => {
+    // Perder la fila por culpa de la etiqueta seria perder el dato.
+    const sitio = datos.fichas.find((f) => f.tipo === "sitio");
+    assert.equal(sitio.id, "recSITIO3333333");
+    assert.equal(sitio.titulo, "");
+    assert.equal(sitio.veces, 1);
+  });
+
   console.log("\nSin nada guardado todavia");
   respuestas.clear();
   const vacio = await resumen({ dias: 2, cuando });
@@ -283,6 +318,7 @@ const prueba = async (nombre, fn) => {
     assert.deepEqual(vacio.versiones, []);
     assert.deepEqual(vacio.errores, []);
     assert.deepEqual(vacio.rutas, []);
+    assert.deepEqual(vacio.fichas, []);
     assert.deepEqual(vacio.lentitud, []);
     assert.equal(vacio.totales.lentas, 0);
     assert.equal(vacio.totales.mediaMs, 0);
@@ -390,6 +426,64 @@ const prueba = async (nombre, fn) => {
       assert.equal(fotosGuardadas.length, 1, "la foto se toma igual");
     });
   }
+
+  console.log("\nAl apuntar que alguien abre una ficha");
+
+  const apuntar = async (datos) => { respuestas.clear(); return apuntarVista({ ...datos, cuando }); };
+  const pasos = () => ultimosPasos.map(([c, k]) => c + " " + k.join(" "));
+
+  await prueba("se apunta la ficha y se guarda su nombre la primera vez", async () => {
+    const hecho = await apuntar({ tipo: "evento", id: "recABC1234567890", titulo: "Fiesta" });
+    assert.equal(hecho, true);
+    const todos = pasos();
+    assert.ok(todos.some((p) => p.startsWith("hincrby " + claveVistas(HOY))), todos.join("\n"));
+    assert.ok(todos.some((p) => p.startsWith("hset " + claveTitulos())), todos.join("\n"));
+  });
+
+  await prueba("si ya se habia visto, no se vuelve a escribir el nombre", async () => {
+    respuestas.clear();
+    responder("hexists", claveVistas(HOY), 1);
+    const hecho = await apuntarVista({ tipo: "evento", id: "recABC1234567890", titulo: "Fiesta", cuando });
+    assert.equal(hecho, true);
+    // El nombre no cambia a diario; escribirlo en cada visita es gastar por gusto.
+    assert.ok(!pasos().some((p) => p.startsWith("hset ")), pasos().join("\n"));
+  });
+
+  for (const malo of [
+    { tipo: "inventado", id: "recABC1234567890" },
+    { tipo: "evento", id: "aaa1" },
+    { tipo: "evento", id: "rec" },
+    { tipo: "evento", id: "" },
+    { tipo: "evento" },
+    {},
+  ]) {
+    await prueba(`'${JSON.stringify(malo)}' no escribe nada`, async () => {
+      ultimosPasos = [];
+      const hecho = await apuntar(malo);
+      assert.equal(hecho, false);
+      // Ni una sola orden a Redis: el filtro va antes de tocar nada.
+      assert.equal(ultimosPasos.length, 0, pasos().join("\n"));
+    });
+  }
+
+  await prueba("pasado el tope del dia, una ficha nueva ya no entra", async () => {
+    // Es lo que impide que el hash crezca sin limite por mucho que insistan.
+    respuestas.clear();
+    responder("hexists", claveVistas(HOY), 0);
+    responder("hlen", claveVistas(HOY), LIMITE_FICHAS_DIA);
+    const hecho = await apuntarVista({ tipo: "evento", id: "recNUEVA12345678", cuando });
+    assert.equal(hecho, false);
+    assert.ok(!pasos().some((p) => p.startsWith("hincrby ")), pasos().join("\n"));
+  });
+
+  await prueba("pero una que ya estaba sigue contando aunque se llegue al tope", async () => {
+    // No hace crecer el hash, asi que no hay motivo para perderla.
+    respuestas.clear();
+    responder("hexists", claveVistas(HOY), 1);
+    responder("hlen", claveVistas(HOY), LIMITE_FICHAS_DIA * 10);
+    assert.equal(await apuntarVista({ tipo: "local", id: "recVIEJA12345678", cuando }), true);
+    assert.ok(pasos().some((p) => p.startsWith("hincrby " + claveVistas(HOY))));
+  });
 
   console.log(`\n${hechas} comprobaciones pasadas${process.exitCode ? " (con fallos)" : ""}\n`);
 })();

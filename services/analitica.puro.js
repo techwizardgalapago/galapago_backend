@@ -3,6 +3,7 @@
 // Aparte del servicio porque requerir ese archivo abre la conexion con Redis,
 // y entonces no se podrian comprobar estas cuentas sin levantar un cluster.
 const {
+  partirMiembroDeVista,
   partirMiembroDeError,
   partirCampoLentitud,
   HORAS,
@@ -196,6 +197,29 @@ function porTipoDeDia(porDia) {
   };
 }
 
+/**
+ * Que fichas se han mirado mas en el periodo.
+ *
+ * El nombre es solo una etiqueta: la clave es el id, asi que una ficha sin
+ * nombre guardado sigue saliendo, con su id a la vista. Perder la fila porque
+ * falta el nombre seria perder el dato por culpa de la etiqueta.
+ */
+function fichasDelPeriodo(porDia, titulos) {
+  const juntas = new Map();
+  porDia.forEach((fila) => {
+    Object.entries(fila.vistas || {}).forEach(([miembro, veces]) => {
+      juntas.set(miembro, (juntas.get(miembro) || 0) + (Number(veces) || 0));
+    });
+  });
+  return [...juntas.entries()]
+    .map(([miembro, veces]) => {
+      const { tipo, id } = partirMiembroDeVista(miembro);
+      return { tipo, id, titulo: (titulos || {})[miembro] || "", veces };
+    })
+    .filter((f) => f.veces > 0)
+    .sort((a, b) => b.veces - a.veces || String(a.id).localeCompare(String(b.id)));
+}
+
 /** Los errores del periodo, juntando los dias y de mas a menos frecuente. */
 function erroresDelPeriodo(porDia) {
   const juntos = new Map();
@@ -218,6 +242,7 @@ module.exports = {
   calcularNuevos,
   calcularRetencion,
   erroresDelPeriodo,
+  fichasDelPeriodo,
   horasDelPeriodo,
   rutasDelPeriodo,
   lentitudDelPeriodo,

@@ -220,6 +220,49 @@ const partirCampoLentitud = (campo) => {
 };
 
 // ---------------------------------------------------------------------------
+// Que fichas se miran
+// ---------------------------------------------------------------------------
+
+// La app se descarga todo al arrancar y luego navega desde su copia local, asi
+// que abrir la ficha de un evento no genera ninguna peticion. Esto es lo unico
+// que el servidor no puede deducir: hay que decirselo a proposito.
+//
+// Todo en un hash por dia, con el campo 'tipo|id', y no un hash por tipo: asi
+// es una sola lectura al dia en vez de tres.
+const TIPOS_VISTA = ["evento", "local", "sitio"];
+
+const claveVistas = (fecha) => `analitica:${ETIQUETA}:vistas:${fecha}`;
+
+/** Los nombres, aparte: no cambian a diario y ocupan mucho mas que un numero. */
+const claveTitulos = () => `analitica:${ETIQUETA}:titulos`;
+
+// Un id de Airtable y nada mas. Esto es lo que impide que cualquiera llene el
+// hash inventandose identificadores: sin el formato no entra.
+const ID_FICHA = /^rec[A-Za-z0-9]{10,20}$/;
+
+const idDeFichaValido = (valor) => ID_FICHA.test(String(valor ?? "").trim());
+
+// Cuantas fichas distintas se pueden apuntar en un dia. Es el tope de lo que
+// puede crecer el hash: el formato del id no basta, porque los ids validos son
+// infinitos. Con esto, el peor caso de un dia son unos pocos kilobytes.
+const LIMITE_FICHAS_DIA = 500;
+
+// El titulo lo manda la app, asi que es texto de fuera. Se recorta y se guarda
+// como etiqueta; la clave de verdad es el id. Lo peor que puede hacer quien
+// mienta es dejar un nombre feo en el panel, igual que con la version.
+const LARGO_TITULO = 60;
+
+const normalizarTitulo = (valor) =>
+  String(valor ?? "").replace(/\s+/g, " ").trim().slice(0, LARGO_TITULO);
+
+const miembroDeVista = (tipo, id) => `${tipo}|${id}`;
+
+const partirMiembroDeVista = (miembro) => {
+  const trozos = String(miembro ?? "").split("|");
+  return { tipo: trozos[0], id: trozos.slice(1).join("|") };
+};
+
+// ---------------------------------------------------------------------------
 // Gente nueva
 // ---------------------------------------------------------------------------
 
@@ -313,6 +356,15 @@ module.exports = {
   partirMiembroDeError,
   claveHistorico,
   claveHistoricoAlEmpezar,
+  TIPOS_VISTA,
+  claveVistas,
+  claveTitulos,
+  idDeFichaValido,
+  LIMITE_FICHAS_DIA,
+  LARGO_TITULO,
+  normalizarTitulo,
+  miembroDeVista,
+  partirMiembroDeVista,
   identificarVisitante,
   diasEntre,
   ultimosDias,

@@ -150,6 +150,13 @@
   table.tabla th { color: var(--tinta2); font-weight: 600; }
   table.tabla td + td, table.tabla th + th { text-align: right; font-variant-numeric: tabular-nums; }
 
+  /* La tarjeta de fichas ocupa el ancho entero: si el nombre se va a la derecha
+     queda un desierto entre el tipo y el nombre. Solo 'Veces' se alinea a la
+     derecha, que es la columna que se compara. */
+  #fichas td + td, #fichas th + th { text-align: left; }
+  #fichas td:last-child, #fichas th:last-child { text-align: right; width: 1%; white-space: nowrap; }
+  #fichas td:first-child, #fichas th:first-child { width: 1%; white-space: nowrap; padding-right: 18px; }
+
   .nota { font-size: 12px; color: var(--tinta2); margin: 12px 0 0; }
   .vacio { font-size: 13px; color: var(--tinta2); }
 
@@ -245,6 +252,18 @@
       </p>
     </div>
 
+    <div class="tarjeta ancha">
+      <h2 class="cabecera">Qué se mira</h2>
+      <div id="fichas"></div>
+      <p class="nota">
+        Las fichas que más se abren: eventos, locales y sitios. Esto no son
+        peticiones a la API, porque la app se descarga todo al arrancar y luego
+        navega sin preguntar nada; lo cuenta un aviso que manda la pantalla al
+        abrirse. El nombre lo manda la propia app, así que si una ficha cambia de
+        nombre aquí puede seguir el viejo; lo que identifica a la ficha es su id.
+      </p>
+    </div>
+
     <div class="tarjeta">
       <h2 class="cabecera">Entre semana y fin de semana</h2>
       <div class="lista" id="tipoDeDia"></div>
@@ -306,6 +325,7 @@
 
 <script>
 (function () {
+  var TIPOS = { evento: 'Evento', local: 'Local', sitio: 'Sitio' };
   var NOMBRES = { web: 'Web', ios: 'iPhone', android: 'Android', otra: 'Otra' };
   var PERIODOS = [7, 30, 90];
   var SEMANA = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
@@ -670,6 +690,16 @@
         valor: v.personas,
       };
     }));
+
+    // --- Que se mira -----------------------------------------------------------
+    // El titulo lo manda la app. Si falta, se enseña el id: una ficha que se
+    // mira cuenta igual aunque no sepamos como se llama.
+    var fichas = (datos.fichas || []).slice(0, 20);
+    tabla($('fichas'), ['Qué es', 'Ficha', 'Veces'], fichas.length
+      ? fichas.map(function (f) {
+          return [TIPOS[f.tipo] || f.tipo, f.titulo || f.id, f.veces];
+        })
+      : [['Todavía no se ha abierto ninguna ficha.', '', '']]);
 
     // --- Que partes se usan ---------------------------------------------------
     listaConBarra($('rutas'), (datos.rutas || []).map(function (r) {

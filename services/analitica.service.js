@@ -40,6 +40,13 @@ const {
   partirMiembroDeError,
   claveHistorico,
   claveHistoricoAlEmpezar,
+  TIPOS_VISTA,
+  claveVistas,
+  claveTitulos,
+  idDeFichaValido,
+  LIMITE_FICHAS_DIA,
+  normalizarTitulo,
+  miembroDeVista,
   identificarVisitante,
   ultimosDias,
   diasEntre,
@@ -51,6 +58,7 @@ const {
   calcularNuevos,
   calcularRetencion,
   erroresDelPeriodo,
+  fichasDelPeriodo,
   horasDelPeriodo,
   rutasDelPeriodo,
   lentitudDelPeriodo,
@@ -164,6 +172,54 @@ async function registrarVisita({
 }
 
 /**
+ * Apunta que alguien ha abierto una ficha.
+ *
+ * Es lo unico de toda la analitica que la app tiene que contar a proposito:
+ * como se descarga todo al arrancar y navega desde su copia local, abrir un
+ * evento no genera ninguna peticion y el servidor no se entera.
+ *
+ * Devuelve si se apunto o no, pero quien llama no deberia cambiar nada por
+ * eso: la respuesta al navegador es siempre la misma, para no dar pistas de
+ * que se acepta y que no.
+ */
+async function apuntarVista({ tipo, id, titulo, cuando }) {
+  if (!TIPOS_VISTA.includes(tipo) || !idDeFichaValido(id)) return false;
+
+  const fecha = fechaLocal(cuando);
+  const kVistas = claveVistas(fecha);
+  const miembro = miembroDeVista(tipo, String(id).trim());
+
+  // El tope no se puede comprobar en la misma tuberia que la escritura, asi
+  // que primero se mira y luego se escribe. Con dos peticiones a la vez el
+  // tope se puede pasar por uno o dos; lo que importa es que no pueda crecer
+  // sin limite, no que el numero sea exacto.
+  const [existe, cuantas] = await redisClient
+    .pipeline()
+    .hexists(kVistas, miembro)
+    .hlen(kVistas)
+    .exec();
+
+  const yaEstaba = Number(existe?.[1]) === 1;
+  if (!yaEstaba && Number(cuantas?.[1] ?? 0) >= LIMITE_FICHAS_DIA) return false;
+
+  const escritura = redisClient
+    .pipeline()
+    .hincrby(kVistas, miembro, 1)
+    .expire(kVistas, CADUCIDAD_SEG);
+
+  // El nombre, solo la primera vez que se ve esa ficha ese dia: no cambia a
+  // diario y escribirlo en cada visita seria gastar por gusto.
+  const limpio = normalizarTitulo(titulo);
+  if (!yaEstaba && limpio) {
+    escritura.hset(claveTitulos(), miembro, limpio);
+    escritura.expire(claveTitulos(), CADUCIDAD_SEG);
+  }
+
+  await escritura.exec();
+  return true;
+}
+
+/**
  * Cuanta gente hay en cada version de la app.
  *
  * Primero que versiones se han visto (un conjunto pequeño por dia) y luego
@@ -261,6 +317,7 @@ async function resumen({ dias = 30, cuando } = {}) {
     lectura.hgetall(claveHoras(fecha));
     lectura.hgetall(claveRutas(fecha));
     lectura.hgetall(claveLentitud(fecha));
+    lectura.hgetall(claveVistas(fecha));
   }
   // El dia siguiente al ultimo, para poder cerrar la cuenta de nuevos del
   // ultimo dia. Si es hoy, todavia no hay foto: se usa el historico actual.
@@ -284,6 +341,7 @@ async function resumen({ dias = 30, cuando } = {}) {
     const [, horasDelDia] = resultados[i++] ?? [];
     const [, rutasDelDia] = resultados[i++] ?? [];
     const [, lentitudDelDia] = resultados[i++] ?? [];
+    const [, vistasDelDia] = resultados[i++] ?? [];
     fila.personasTotal = Number(personasTotal ?? 0);
     fila.peticionesTotal = TODAS.reduce((suma, p) => suma + fila.peticiones[p], 0);
     // Se guarda en bruto; los nuevos se calculan despues, cuando ya se tienen
@@ -302,6 +360,7 @@ async function resumen({ dias = 30, cuando } = {}) {
     fila.horas = horasDelDia || {};
     fila.rutas = rutasDelDia || {};
     fila.lentitud = lentitudDelDia || {};
+    fila.vistas = vistasDelDia || {};
     porDia.push(fila);
   }
 
@@ -356,6 +415,9 @@ async function resumen({ dias = 30, cuando } = {}) {
   const horas = horasDelPeriodo(porDia);
   const rutas = rutasDelPeriodo(porDia);
   const lentitud = lentitudDelPeriodo(porDia);
+  // Los nombres se piden una sola vez, no uno por dia: no cambian.
+  const titulos = (await redisClient.hgetall(claveTitulos())) || {};
+  const fichas = fichasDelPeriodo(porDia, titulos);
 
   const resultado = {
     desde: fechas[0],
@@ -368,6 +430,7 @@ async function resumen({ dias = 30, cuando } = {}) {
     rutas,
     lentitud,
     retencion,
+    fichas,
     tipoDeDia: porTipoDeDia(porDia),
     umbralLentoMs: UMBRAL_LENTO_MS,
     totales: {
@@ -413,4 +476,4 @@ async function resumen({ dias = 30, cuando } = {}) {
   return resultado;
 }
 
-module.exports = { registrarVisita, resumen, normalizarPlataforma, CADUCIDAD_SEG };
+module.exports = { registrarVisita, apuntarVista, resumen, normalizarPlataforma, CADUCIDAD_SEG };
