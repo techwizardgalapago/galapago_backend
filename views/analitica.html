@@ -348,23 +348,38 @@
    * en el globo y en el aria-label, por si lo que se pinta no es lo que se lee
    * (un porcentaje que puede no existir, por ejemplo).
    */
-  // El techo del eje, redondeado hacia arriba a 1, 2 o 5 por una potencia de
-  // diez. Si no, el eje dice '4898', que no es un numero que nadie use para
-  // comparar nada.
-  function techo(maximo) {
-    var v = Number(maximo) || 0;
-    if (v <= 0) return 1;
+  // El eje se dibuja con dos escalones iguales: la linea de arriba y la de en
+  // medio. Asi que primero se elige el escalon y el techo son dos escalones,
+  // y no al reves. Haciendolo al reves (redondear el techo y partirlo por la
+  // mitad) salian etiquetas que mentian: con un maximo de 23 el techo era 25 y
+  // la etiqueta de en medio decia '13' con la linea puesta en 12,5.
+  var ESCALONES = [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10];
+
+  function escalon(objetivo) {
+    var v = Number(objetivo) || 0;
+    // Todo lo que se cuenta aqui son enteros: peticiones, personas, errores.
+    if (v <= 1) return 1;
     var potencia = Math.pow(10, Math.floor(Math.log10(v)));
-    var sobra = v / potencia;
-    var paso = sobra <= 1 ? 1 : sobra <= 2 ? 2 : sobra <= 2.5 ? 2.5 : sobra <= 5 ? 5 : 10;
-    return paso * potencia;
+    for (var i = 0; i < ESCALONES.length; i++) {
+      var paso = ESCALONES[i] * potencia;
+      // Solo enteros: media peticion no existe, y una etiqueta con coma en un
+      // eje de cuentas se lee como un error.
+      if (paso >= v && Math.round(paso) === paso) return paso;
+    }
+    return 10 * potencia;
+  }
+
+  function techo(maximo) {
+    return escalon(Math.max(1, Number(maximo) || 0) / 2) * 2;
   }
 
   function columnas(destino, valores, opciones) {
     var opc = opciones || {};
     destino.textContent = '';
-    if (!valores.length) {
-      destino.appendChild(nodo('p', 'vacio', 'Todavía no hay datos.'));
+    // Un marco con su eje y ni una barra dentro parece roto aunque el dato sea
+    // correcto. Si no hay nada que dibujar, se dice con palabras.
+    if (!valores.some(function (v) { return (Number(v.valor) || 0) > 0; })) {
+      destino.appendChild(nodo('p', 'vacio', opc.vacio || 'Todavía no hay datos.'));
       return;
     }
     var tope = opc.tope || techo(Math.max(1, ...valores.map(function (v) { return Number(v.valor) || 0; })));
@@ -509,7 +524,7 @@
         titulo: h.hora + ':00',
         texto: compacto(h.peticiones) + ' peticiones',
       };
-    }), { cada: 3 });
+    }), { cada: 3, vacio: 'Todavía no se ha registrado ninguna petición.' });
     tabla($('horasTabla'), ['Hora', 'Peticiones'],
       horas.map(function (h) { return [h.hora + ':00', compacto(h.peticiones)]; }));
 
@@ -522,7 +537,10 @@
         titulo: nombreDelDia(f.fecha),
         texto: (Number(f.personasTotal) || 0) + ' personas',
       };
-    }), { cada: Math.max(1, Math.ceil(Math.max(1, porDia.length) / 12)) });
+    }), {
+      cada: Math.max(1, Math.ceil(Math.max(1, porDia.length) / 12)),
+      vacio: 'Todavía no ha entrado nadie.',
+    });
     tabla($('diasTabla'), ['Día', 'Personas', 'Nuevas'], porDia.slice().reverse().map(function (f) {
       // null no es cero: 'no hay dato de ese dia' y 'ese dia no vino nadie' son
       // cosas distintas, y pintar un cero donde no hay dato es inventarse una
@@ -548,6 +566,9 @@
       tope: 100,
       cada: Math.max(1, Math.ceil(Math.max(1, retencion.length) / 12)),
       formato: function (v) { return Math.round(v) + '%'; },
+      // Con un solo dia de datos no hay a quien seguirle la pista, y no es lo
+      // mismo que 'nadie volvio'.
+      vacio: 'Todavía no ha vuelto nadie al día siguiente.',
     });
     tabla($('retencionTabla'), ['Día', 'Vuelven', 'De'], retencion.slice().reverse().map(function (r) {
       var hay = r.porcentaje !== null && r.porcentaje !== undefined;

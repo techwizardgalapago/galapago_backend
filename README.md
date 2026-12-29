@@ -86,7 +86,7 @@ se cuenta dos veces. Sumar las columnas da un numero mas alto y falso.
 
     npm test
 
-Cuatro scripts, 91 comprobaciones. No necesitan Redis ni Airtable:
+Cuatro scripts, 96 comprobaciones. No necesitan Redis ni Airtable:
 
 - `verificar-analitica.js`: la logica de los numeros (fechas, plataformas,
   versiones, rutas, gente nueva).

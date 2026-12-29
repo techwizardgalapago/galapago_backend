@@ -64,30 +64,50 @@ const crear = (tag) => {
   return n;
 };
 
-// Los ids salen de la pagina, no de una lista escrita aqui: con una lista
-// propia, renombrar un id en el HTML no rompia nada y la comprobacion pasaba
-// igual con la pagina estropeada.
-const nodos = new Map();
-[...html.matchAll(/\bid="([^"]+)"/g)].forEach(([, id]) => nodos.set(id, crear("div")));
+const CODIGO = html.match(/<script>([\s\S]*?)<\/script>/)[1];
 
-// Los botones de 'Ver tabla' no tienen id, se buscan por clase. Se sacan de sus
-// data-para para que un data-para que no exista como id salte aqui.
-const botonesTabla = [...html.matchAll(/data-para="([^"]+)"/g)].map(([, para]) => {
-  const b = crear("button");
-  b.className = "verTabla";
-  b.setAttribute("data-para", para);
-  return b;
-});
+/**
+ * Monta un DOM limpio, le da un payload y corre el script de la pagina.
+ *
+ * Es una funcion y no codigo suelto para poder pasarle mas de un escenario: el
+ * panel se ve distinto el primer dia (todo a cero) que con un mes de uso, y el
+ * primer dia es justo el que nadie prueba.
+ */
+async function montar(payload) {
+  // Los ids salen de la pagina, no de una lista escrita aqui: con una lista
+  // propia, renombrar un id en el HTML no rompia nada y la comprobacion pasaba
+  // igual con la pagina estropeada.
+  const nodos = new Map();
+  [...html.matchAll(/\bid="([^"]+)"/g)].forEach(([, id]) => nodos.set(id, crear("div")));
 
-global.document = {
-  getElementById: (id) => nodos.get(id) || null,
-  createElement: crear,
-  createTextNode: (t) => { const n = crear("#text"); n.textContent = t; return n; },
-  querySelectorAll: (sel) => {
-    if (sel === ".verTabla") return botonesTabla;
-    throw new Error("el doble no sabe buscar '" + sel + "'");
-  },
-};
+  // Los botones de 'Ver tabla' no tienen id, se buscan por clase. Se sacan de
+  // sus data-para para que un data-para que no exista como id salte aqui.
+  const botonesTabla = [...html.matchAll(/data-para="([^"]+)"/g)].map(([, para]) => {
+    const b = crear("button");
+    b.className = "verTabla";
+    b.setAttribute("data-para", para);
+    return b;
+  });
+
+  let pedido = false;
+  global.fetch = () => {
+    pedido = true;
+    return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(payload) });
+  };
+  global.document = {
+    getElementById: (id) => nodos.get(id) || null,
+    createElement: crear,
+    createTextNode: (t) => { const n = crear("#text"); n.textContent = t; return n; },
+    querySelectorAll: (sel) => {
+      if (sel === ".verTabla") return botonesTabla;
+      throw new Error("el doble no sabe buscar '" + sel + "'");
+    },
+  };
+
+  new Function(CODIGO)();
+  await new Promise((listo) => setTimeout(listo, 20));
+  return { nodos, botonesTabla, pedido: () => pedido };
+}
 
 // --- Unos datos con todos los casos raros dentro ------------------------------
 
@@ -121,14 +141,6 @@ const payload = {
   },
 };
 
-let pedido = false;
-global.fetch = () => {
-  pedido = true;
-  return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(payload) });
-};
-
-new Function(html.match(/<script>([\s\S]*?)<\/script>/)[1])();
-
 // --- Las comprobaciones --------------------------------------------------------
 
 let hechas = 0;
@@ -137,6 +149,8 @@ const prueba = (nombre, fn) => {
   catch (e) { console.error("  FALLA  " + nombre + "\n        " + e.message); process.exitCode = 1; }
 };
 
+let nodos;
+let botonesTabla;
 const $ = (id) => {
   const n = nodos.get(id);
   assert.ok(n, "la pagina no tiene el id '" + id + "'");
@@ -144,11 +158,31 @@ const $ = (id) => {
 };
 const hijos = (id, tag) => $(id).children.filter((c) => c.tagName === tag);
 
-setTimeout(() => {
+/** Un payload con todo a cero: el panel recien desplegado. */
+const vacio = {
+  desde: "2026-12-01", hasta: "2026-12-03",
+  plataformas: ["web", "ios", "android", "otra"],
+  porDia: payload.porDia.map((f) => ({ ...f, personasTotal: 0, peticionesTotal: 0, nuevos: null })),
+  versiones: [], errores: [],
+  horas: Array.from({ length: 24 }, (_, h) => ({ hora: h, peticiones: 0 })),
+  rutas: [], lentitud: [],
+  retencion: payload.retencion.map((r) => ({ ...r, personas: 0, vuelven: 0, porcentaje: null })),
+  umbralLentoMs: 1000,
+  totales: {
+    personas: 0, personasPorPlataforma: { web: 0, ios: 0, android: 0, otra: 0 },
+    peticiones: 0, errores: 0, nuevos: 0, lentas: 0, mediaMs: 0,
+  },
+};
+
+(async () => {
+  let montado = await montar(payload);
+  nodos = montado.nodos;
+  botonesTabla = montado.botonesTabla;
+
   console.log("\nEl panel se dibuja entero");
 
   prueba("pide los datos y no se va por el camino del error", () => {
-    assert.ok(pedido, "no llego a pedir los datos");
+    assert.ok(montado.pedido(), "no llego a pedir los datos");
     // El panel envuelve el dibujo en un .catch(), asi que un fallo al pintar no
     // revienta: solo cambia este texto. Comprobarlo es lo que impide que esta
     // prueba pase con la pagina rota.
@@ -194,6 +228,27 @@ setTimeout(() => {
     assert.equal(lineas[0].textContent, "1000");
     assert.equal(lineas[1].textContent, "500");
     assert.equal(lineas[2].textContent, "");
+  });
+
+  prueba("la etiqueta de en medio nunca miente ni repite a la de arriba", () => {
+    // Las dos cosas se vieron en el panel de verdad el primer dia: con un
+    // maximo de 1 las dos etiquetas decian '1', y con 23 el techo era 25 y la
+    // de en medio decia '13' con la linea puesta en 12,5.
+    const codigo = fs.readFileSync(RUTA, "utf8").match(/<script>([\s\S]*?)<\/script>/)[1];
+    const techo = new Function(
+      codigo.slice(codigo.indexOf("var ESCALONES"), codigo.indexOf("function columnas")) +
+      "; return techo;"
+    )();
+    [1, 2, 3, 7, 14, 23, 99, 217, 900, 4898, 123456].forEach((maximo) => {
+      const t = techo(maximo);
+      assert.ok(t >= maximo, maximo + ": el techo se queda corto (" + t + ")");
+      assert.ok(Number.isInteger(t), maximo + ": techo no entero (" + t + ")");
+      assert.ok(Number.isInteger(t / 2), maximo + ": la mitad no es entera (" + t / 2 + ")");
+      assert.notEqual(t, t / 2, maximo + ": las dos etiquetas dirian lo mismo");
+      // Y que no se pase de la raya: mas del doble del dato es un grafico de
+      // barras diminutas en un marco vacio.
+      assert.ok(t <= Math.max(2, maximo * 2), maximo + ": demasiado aire (" + t + ")");
+    });
   });
 
   prueba("cada columna se puede leer sin el raton", () => {
@@ -281,5 +336,45 @@ setTimeout(() => {
     assert.ok(dias.includes("–"), "un nuevos null tiene que ser un guion: " + dias);
   });
 
+  console.log("\nRecien desplegado, con todo a cero");
+  montado = await montar(vacio);
+  nodos = montado.nodos;
+
+  prueba("ningun grafico deja el marco vacio con su eje y nada dentro", () => {
+    // Un marco con tres lineas y ni una barra parece roto aunque el dato sea
+    // correcto. Esto se vio en el panel de verdad el primer dia.
+    ["horas", "dias", "retencion"].forEach((id) => {
+      const lienzos = $(id).children.filter((c) => c.classList.contains("lienzo"));
+      assert.equal(lienzos.length, 0, id + ": dibuja un marco sin barras");
+      const aviso = $(id).children.filter((c) => c.classList.contains("vacio"));
+      assert.equal(aviso.length, 1, id + ": no dice por que no hay nada");
+      assert.ok(aviso[0].textContent.length > 10, id + ": " + aviso[0].textContent);
+    });
+  });
+
+  prueba("el de retencion no dice 'no hay datos', dice que nadie volvio", () => {
+    // No es lo mismo. Con un dia de uso no hay a quien seguirle la pista.
+    const aviso = $("retencion").children.filter((c) => c.classList.contains("vacio"))[0];
+    assert.match(aviso.textContent, /vuelto nadie/);
+  });
+
+  prueba("las cifras en cero salen como cero, sin 'undefined' ni 'NaN'", () => {
+    assert.equal($("personas").textContent, "0");
+    assert.equal($("nuevos").textContent, "0");
+    // Sin ningun dia con dato no hay media posible: raya, no 0%.
+    assert.equal($("vuelven").textContent, "—");
+    assert.equal($("etiquetaVuelven").textContent, "aún no se puede calcular");
+    // Y nada en rojo: un cero en rojo asusta sin motivo.
+    assert.equal($("tarjetaErrores").classList.contains("mal"), false);
+    assert.equal($("tarjetaLentas").classList.contains("mal"), false);
+  });
+
+  prueba("las listas vacias tampoco se quedan en blanco", () => {
+    ["plataformas", "versiones", "rutas"].forEach((id) => {
+      const texto = $(id).textContent;
+      assert.ok(texto.length > 10, id + ": no dice nada (" + texto + ")");
+    });
+  });
+
   console.log(`\n${hechas} comprobaciones pasadas${process.exitCode ? " (con fallos)" : ""}\n`);
-}, 20);
+})();
