@@ -15,6 +15,19 @@ Cada peticion a `/api/v1/*` deja dos marcas en Redis, por plataforma y por dia
   lista: de ahi no se puede sacar quien entro, solo cuantos eran.
 - **peticiones**: un contador, para distinguir "vino mas gente" de "vino la
   misma y abrio la app veinte veces".
+- **version**: cuanta gente hay en cada version de la app. Con actualizaciones
+  OTA parte de la gente se queda dias en una version vieja, o sea viendo fallos
+  que ya estan arreglados; sin esto, arreglar algo y que sigan llegando quejas
+  del mismo fallo no se distingue de no haberlo arreglado.
+- **errores**: cuantas respuestas de 400 para arriba, por ruta y codigo, en un
+  hash por dia. Antes solo nos enterabamos de un fallo si alguien se molestaba
+  en reportarlo.
+
+Y aparte, **un HyperLogLog historico que no caduca**, con todo el mundo que ha
+pasado alguna vez. Los que vienen por primera vez un dia son cuanto crecio ese
+historico, asi que basta con guardar su tamaño al empezar cada dia. Un dia sin
+dato se devuelve como `null` y no como `0`: "no vino nadie nuevo" y "no lo
+sabemos" son cosas distintas.
 
 Quien ha iniciado sesion se identifica por su `userID`, asi que la misma
 persona en el movil y en la web cuenta una vez. Quien no, por un hash de
@@ -58,8 +71,16 @@ se cuenta dos veces. Sumar las columnas da un numero mas alto y falso.
 
     npm test
 
-Dos cosas: la logica de los numeros (fechas, plataformas, identificacion) y la
-puerta del panel, con un servidor de verdad. No necesita Redis ni Airtable.
+Tres scripts, 55 comprobaciones. No necesitan Redis ni Airtable:
+
+- `verificar-analitica.js`: la logica de los numeros (fechas, plataformas,
+  versiones, rutas, gente nueva).
+- `verificar-resumen.js`: que cada numero acaba en su sitio. El resumen pide
+  decenas de cosas a Redis en una tuberia y recorre las respuestas por
+  posicion; si se añade un comando y no se ajusta el recorrido no falla nada,
+  simplemente los errores aparecen como peticiones y el panel enseña numeros
+  creibles y equivocados.
+- `verificar-panel.js`: la puerta, con un servidor de verdad.
 
 ### Limites conocidos
 
@@ -69,6 +90,14 @@ puerta del panel, con un servidor de verdad. No necesita Redis ni Airtable.
 - Un movil con la app y la web, sin sesion en ninguna, cuenta dos veces.
 - El HyperLogLog es aproximado: con pocos cientos de visitas el numero es
   exacto, a partir de ahi tiene ese ~0,8% de error.
+- La version llega en una cabecera, asi que la elige quien llama. El formato se
+  valida, pero la lista no puede ser cerrada (las versiones futuras no existen
+  todavia). Un cliente malintencionado podria ensuciar el panel con versiones
+  inventadas; cada una le cuesta una peticion, asi que el daño es cosmetico. Si
+  llega a pasar, se corta con un limite de peticiones.
+- La app descarga todo al arrancar y luego navega desde su copia local, asi que
+  el servidor ve quien abre la app, no que mira dentro. Saber que eventos se
+  miran mas exigiria que la app lo dijera a proposito.
 - La clave viaja en la URL la primera vez, asi que queda en el historial del
   navegador y puede quedar en los logs del proxy. Despues va solo en la cookie.
   Si alguna vez se filtra, se cambia `ANALITICA_CLAVE` y listo.

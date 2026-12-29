@@ -7,8 +7,18 @@
 const assert = require("node:assert/strict");
 
 const { claveCorrecta, claveDePeticion } = require("../libs/analitica.acceso");
+const { calcularNuevos, erroresDelPeriodo } = require("../services/analitica.puro");
 const {
   PLATAFORMA_DESCONOCIDA,
+  GRUPO_DESCONOCIDO,
+  VERSION_DESCONOCIDA,
+  normalizarVersion,
+  grupoDeRuta,
+  esError,
+  miembroDeError,
+  partirMiembroDeError,
+  miembroDeVersion,
+  partirMiembroDeVersion,
   fechaLocal,
   normalizarPlataforma,
   clavePersonas,
@@ -109,6 +119,97 @@ prueba("'siete dias' son siete, contando hoy", () => {
 prueba("cruza el cambio de mes sin saltarse dias", () => {
   const dias = ultimosDias(3, new Date("2026-03-01T18:00:00Z"));
   assert.deepEqual(dias, ["2026-02-27", "2026-02-28", "2026-03-01"]);
+});
+
+console.log("\nLa version de la app");
+prueba("una version normal pasa tal cual", () => {
+  assert.equal(normalizarVersion("1.0.0"), "1.0.0");
+  assert.equal(normalizarVersion(" 2.13.4 "), "2.13.4");
+  assert.equal(normalizarVersion("3"), "3");
+  assert.equal(normalizarVersion("1.2"), "1.2");
+});
+prueba("lo que no encaje cae en 'otra', no crea claves nuevas", () => {
+  // Llega en una cabecera, asi que la elige quien llama.
+  for (const valor of ["", null, undefined, "1.0.0-beta", "../../x", "9".repeat(200), "a.b.c"]) {
+    assert.equal(normalizarVersion(valor), VERSION_DESCONOCIDA);
+  }
+});
+prueba("plataforma y version se guardan juntas y se vuelven a separar", () => {
+  const miembro = miembroDeVersion("ios", "1.0.0");
+  assert.deepEqual(partirMiembroDeVersion(miembro), { plataforma: "ios", version: "1.0.0" });
+});
+
+console.log("\nQue ruta esta fallando");
+prueba("el ID de la ficha se cambia por ':id'", () => {
+  // Con el ID dentro habria un campo por cada evento y local, y lo que se
+  // quiere saber es que ruta falla, no en que ficha.
+  assert.equal(grupoDeRuta("/api/v1/events/recABC123"), "events/:id");
+  assert.equal(grupoDeRuta("/api/v1/venues/recXYZ"), "venues/:id");
+});
+prueba("las rutas con nombre se quedan con su nombre", () => {
+  assert.equal(grupoDeRuta("/api/v1/venues-rating/mine"), "venues-rating/mine");
+  assert.equal(grupoDeRuta("/api/v1/auth/login"), "auth/login");
+  assert.equal(grupoDeRuta("/api/v1/events"), "events");
+});
+prueba("una ruta que no conocemos cae en 'otra'", () => {
+  for (const ruta of ["/api/v1/inventada", "/otra/cosa", "", null, "/api/v1/" + "x".repeat(500)]) {
+    assert.equal(grupoDeRuta(ruta), GRUPO_DESCONOCIDO);
+  }
+});
+prueba("solo cuenta como error de 400 para arriba", () => {
+  assert.equal(esError(200), false);
+  assert.equal(esError(304), false);
+  assert.equal(esError(400), true);
+  assert.equal(esError(401), true);
+  assert.equal(esError(500), true);
+});
+prueba("ruta y codigo se guardan juntos y se vuelven a separar", () => {
+  assert.deepEqual(partirMiembroDeError(miembroDeError("/api/v1/events/recA", 500)), {
+    grupo: "events/:id",
+    codigo: 500,
+  });
+});
+prueba("los errores del periodo se juntan y se ordenan", () => {
+  const porDia = [
+    { errores: [{ grupo: "events", codigo: 500, veces: 2 }, { grupo: "auth/login", codigo: 401, veces: 9 }] },
+    { errores: [{ grupo: "events", codigo: 500, veces: 3 }] },
+  ];
+  assert.deepEqual(erroresDelPeriodo(porDia), [
+    { grupo: "auth/login", codigo: 401, veces: 9 },
+    { grupo: "events", codigo: 500, veces: 5 },
+  ]);
+});
+
+console.log("\nGente que viene por primera vez");
+prueba("los nuevos de un dia son cuanto crecio el historico", () => {
+  const porDia = [
+    { historicoAlEmpezar: 100 },
+    { historicoAlEmpezar: 107 },
+    { historicoAlEmpezar: 107 },
+  ];
+  calcularNuevos(porDia, 120, 999);
+  assert.deepEqual(porDia.map((f) => f.nuevos), [7, 0, 13]);
+});
+prueba("sin foto del dia siguiente se usa el historico de ahora", () => {
+  const porDia = [{ historicoAlEmpezar: 100 }];
+  calcularNuevos(porDia, null, 118);
+  assert.equal(porDia[0].nuevos, 18);
+});
+prueba("un dia sin dato devuelve null, no cero", () => {
+  // 'Cero personas nuevas' y 'no lo sabemos' son cosas distintas. Pintar un
+  // cero donde no hay dato es inventarse una respuesta, y ademas haria creer
+  // que la app dejo de crecer justo antes de que esto existiera.
+  const porDia = [{ historicoAlEmpezar: null }, { historicoAlEmpezar: 50 }];
+  calcularNuevos(porDia, 60, 60);
+  assert.equal(porDia[0].nuevos, null);
+  assert.equal(porDia[1].nuevos, 10);
+});
+prueba("nunca sale un numero negativo", () => {
+  // El historico solo crece, pero si alguien borra la clave a mano un
+  // '-40 personas nuevas' no significaria nada.
+  const porDia = [{ historicoAlEmpezar: 100 }];
+  calcularNuevos(porDia, 60, 60);
+  assert.equal(porDia[0].nuevos, 0);
 });
 
 console.log("\nQuien entra al panel");

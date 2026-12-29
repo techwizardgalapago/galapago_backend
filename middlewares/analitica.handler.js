@@ -50,6 +50,8 @@ function analitica(req, res, next) {
 
   const datos = {
     plataforma: req.headers["x-galago-plataforma"],
+    version: req.headers["x-galago-version"],
+    ruta: req.path,
     usuario: usuarioDe(req),
     ip: ipDe(req),
     navegador: req.headers["user-agent"],
@@ -57,8 +59,11 @@ function analitica(req, res, next) {
   };
 
   // Una sola vez por peticion, y despues de responder.
+  //
+  // El codigo de respuesta se lee aqui dentro y no arriba: en 'finish' ya esta
+  // decidido, que es justo el motivo de contar al final y no al principio.
   res.once("finish", () => {
-    registrarVisita(datos).catch((error) => {
+    registrarVisita({ ...datos, estado: res.statusCode }).catch((error) => {
       console.log("analitica: no se pudo registrar la visita:", error.message);
     });
   });

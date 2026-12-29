@@ -25,6 +25,7 @@ app.use(cors({
     'Authorization',
     "X-Requested-With",
     'X-Galago-Plataforma',
+    'X-Galago-Version',
   ],
   credentials: true
 }));
