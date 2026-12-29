@@ -6,6 +6,7 @@
 // y no hacia falta añadir una dependencia para seis comprobaciones.
 const assert = require("node:assert/strict");
 
+const { claveCorrecta, claveDePeticion } = require("../libs/analitica.acceso");
 const {
   PLATAFORMA_DESCONOCIDA,
   fechaLocal,
@@ -109,5 +110,70 @@ prueba("cruza el cambio de mes sin saltarse dias", () => {
   const dias = ultimosDias(3, new Date("2026-03-01T18:00:00Z"));
   assert.deepEqual(dias, ["2026-02-27", "2026-02-28", "2026-03-01"]);
 });
+
+console.log("\nQuien entra al panel");
+{
+  const original = process.env.ANALITICA_CLAVE;
+  const restaurar = () => {
+    if (original === undefined) delete process.env.ANALITICA_CLAVE;
+    else process.env.ANALITICA_CLAVE = original;
+  };
+
+  prueba("sin clave configurada no entra nadie, ni con la clave vacia", () => {
+    // Abierto por defecto seria lo comodo y lo peligroso: el dia que alguien
+    // despliegue sin esta variable, el panel quedaria a la vista y todo
+    // seguiria 'funcionando'.
+    delete process.env.ANALITICA_CLAVE;
+    assert.equal(claveCorrecta(""), false);
+    assert.equal(claveCorrecta("loquesea"), false);
+    assert.equal(claveCorrecta(undefined), false);
+    process.env.ANALITICA_CLAVE = "   ";
+    assert.equal(claveCorrecta("   "), false);
+    restaurar();
+  });
+
+  prueba("con la clave correcta entra, y con cualquier otra no", () => {
+    process.env.ANALITICA_CLAVE = "clave-larga-de-prueba";
+    assert.equal(claveCorrecta("clave-larga-de-prueba"), true);
+    assert.equal(claveCorrecta("clave-larga-de-prueb"), false);
+    assert.equal(claveCorrecta("clave-larga-de-pruebaX"), false);
+    assert.equal(claveCorrecta("CLAVE-LARGA-DE-PRUEBA"), false);
+    assert.equal(claveCorrecta(""), false);
+    assert.equal(claveCorrecta(null), false);
+    restaurar();
+  });
+
+  prueba("comparar claves de distinto largo no revienta", () => {
+    // timingSafeEqual lanza si los buffers miden distinto. Sin el control de
+    // largo, una clave mas corta daria un error 500 en vez de un 404.
+    process.env.ANALITICA_CLAVE = "corta";
+    assert.doesNotThrow(() => claveCorrecta("a".repeat(5000)));
+    assert.equal(claveCorrecta("a".repeat(5000)), false);
+    restaurar();
+  });
+
+  prueba("la clave se lee de la cookie antes que de la URL", () => {
+    // Asi deja de pasearse por la barra de direcciones en cada recarga.
+    const req = {
+      headers: { cookie: "otra=1; analitica=de-la-cookie; mas=2" },
+      query: { clave: "de-la-url" },
+    };
+    assert.equal(claveDePeticion(req), "de-la-cookie");
+  });
+
+  prueba("si no hay cookie, vale la de la URL", () => {
+    assert.equal(claveDePeticion({ headers: {}, query: { clave: "de-la-url" } }), "de-la-url");
+  });
+
+  prueba("una peticion pelada no trae ninguna clave", () => {
+    assert.equal(claveDePeticion({ headers: {}, query: {} }), null);
+    assert.equal(claveDePeticion({ headers: {}, query: undefined }), null);
+  });
+
+  prueba("una cookie con caracteres escapados se lee bien", () => {
+    const req = { headers: { cookie: "analitica=a%2Fb%2Bc" }, query: {} };
+    assert.equal(claveDePeticion(req), "a/b+c");
+  });
+}
 
 console.log(`\n${hechas} comprobaciones pasadas${process.exitCode ? " (con fallos)" : ""}\n`);

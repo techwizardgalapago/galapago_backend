@@ -1,18 +1,22 @@
-// El panel: cuanta gente usa GalaGO.
+// El panel de uso, servido desde aqui mismo.
 //
-// Cerrado: son numeros del negocio, no datos publicos.
+// No se entra desde la app: la app no tiene pantalla, ni boton, ni sabe que
+// esto existe. Se abre en el navegador con la clave:
 //
-// No se usa checkRoles porque no hay ningun rol de administrador. Los roles
-// que existen son 'Explorer' y 'Curators & Providers', y un Curator es
-// cualquiera que registre un negocio: darle a todos ellos las cifras de uso de
-// la app seria abrirlas de par en par. Asi que la lista va en una variable de
-// entorno, con los userID que pueden verlo.
+//   https://api.galago.ec/api/v1/analitica?clave=<ANALITICA_CLAVE>
+//
+// Y sin clave valida responde 404, no 403.
+//
+// Eso es a proposito: un 403 confirma que ahi hay algo y solo falta la
+// contraseña, y entonces merece la pena insistir. Un 404 es exactamente lo
+// mismo que responde cualquier direccion que no existe, asi que desde fuera no
+// hay nada que distinga esta ruta de las otras mil que se pueden probar.
 const express = require("express");
-const passport = require("passport");
-const boom = require("@hapi/boom");
+const path = require("node:path");
 
+const { config } = require("../config/config");
 const { resumen } = require("../services/analitica.service");
-const { esAdministrador } = require("../libs/analitica.admins");
+const { claveCorrecta, claveDePeticion } = require("../libs/analitica.acceso");
 
 const router = express.Router();
 
@@ -21,30 +25,51 @@ const router = express.Router();
 // millon de comandos.
 const DIAS_MAXIMO = 400;
 
-// Esta es la puerta de verdad. La bandera que /auth/me le manda a la app es
-// solo para decidir si se enseña el boton: quien se salte la app y llame
-// directo a esta ruta pasa igualmente por aqui.
-const soloAdministradores = (req, res, next) => {
-  if (!esAdministrador(req.user?.sub)) return next(boom.forbidden());
+// Treinta dias sin volver a escribir la clave.
+const COOKIE_SEG = 30 * 24 * 60 * 60;
+
+const comoSiNoExistiera = (res) => res.status(404).send("Not Found");
+
+const conClave = (req, res, next) => {
+  if (!claveCorrecta(claveDePeticion(req))) return comoSiNoExistiera(res);
   next();
 };
 
-router.get(
-  "/",
-  passport.authenticate("jwt", { session: false }),
-  soloAdministradores,
-  async (req, res, next) => {
-    try {
-      const pedidos = Number.parseInt(req.query.dias ?? "30", 10);
-      if (req.query.dias !== undefined && !Number.isFinite(pedidos)) {
-        throw boom.badRequest("dias tiene que ser un numero");
-      }
-      const dias = Math.min(Math.max(pedidos || 30, 1), DIAS_MAXIMO);
-      res.json(await resumen({ dias }));
-    } catch (error) {
-      next(error);
-    }
+router.get("/", (req, res) => {
+  const clave = claveDePeticion(req);
+  if (!claveCorrecta(clave)) return comoSiNoExistiera(res);
+
+  // La clave se guarda en una cookie para que no quede paseandose por la barra
+  // de direcciones en cada recarga: las URLs acaban en el historial, en los
+  // logs del proxy y en el boton de compartir.
+  //
+  // httpOnly: ningun script de la pagina puede leerla.
+  // sameSite strict: no viaja si alguien enlaza aqui desde otro sitio.
+  // secure en produccion: no sale por http. En local va sin el, porque si no
+  // el navegador la descarta y el panel no funcionaria en desarrollo.
+  res.cookie("analitica", clave, {
+    httpOnly: true,
+    sameSite: "strict",
+    secure: Boolean(config.isProd),
+    maxAge: COOKIE_SEG * 1000,
+    path: "/api/v1/analitica",
+  });
+
+  // Que no quede en ninguna cache intermedia ni lo indexe nadie.
+  res.set("Cache-Control", "no-store");
+  res.set("X-Robots-Tag", "noindex, nofollow");
+  res.sendFile(path.join(__dirname, "..", "views", "analitica.html"));
+});
+
+router.get("/datos", conClave, async (req, res, next) => {
+  try {
+    const pedidos = Number.parseInt(req.query.dias ?? "30", 10);
+    const dias = Math.min(Math.max(Number.isFinite(pedidos) ? pedidos : 30, 1), DIAS_MAXIMO);
+    res.set("Cache-Control", "no-store");
+    res.json(await resumen({ dias }));
+  } catch (error) {
+    next(error);
   }
-);
+});
 
 module.exports = router;

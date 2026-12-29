@@ -9,7 +9,6 @@ const { getOrSetCache, invalidateCache } = require("../libs/redis.client");
 const router = express.Router();
 const AuthService = require("../services/auth.service");
 const UserService = require("../services/user.service");
-const { esAdministrador } = require("../libs/analitica.admins");
 
 const service = new AuthService();
 const userService = new UserService();
@@ -42,13 +41,7 @@ router.get(
         return await userService.findOne(userId);
       }, 600); // 10 minutes
 
-      // La bandera se calcula FUERA del cache: depende de una variable de
-      // entorno, y metida dentro se quedaria pegada diez minutos despues de
-      // cambiarla. Es solo para que la app sepa si enseñar el boton del
-      // panel; quien decide de verdad es la ruta /analitica.
-      res.json({
-        user: { ...user, puedeVerAnalitica: esAdministrador(userId) },
-      });
+      res.json({ user });
     } catch (error) {
       console.error("❌ /auth/me error:", error);
       next(error);

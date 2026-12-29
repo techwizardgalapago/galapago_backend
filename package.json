@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "nodemon index.js",
     "start": "node index.js",
-    "test": "node scripts/verificar-analitica.js"
+    "test": "node scripts/verificar-analitica.js && node scripts/verificar-panel.js"
   },
   "repository": {
     "type": "git",

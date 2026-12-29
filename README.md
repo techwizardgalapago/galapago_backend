@@ -26,20 +26,40 @@ Las claves caducan a los 400 dias.
 
 ### Verlo
 
-    GET /api/v1/analitica?dias=30
+En el navegador, una sola vez:
 
-Pide sesion y que el `userID` este en `ANALITICA_ADMINS` (ver `.env.example`).
-Sin esa variable no entra nadie.
+    https://api.galago.ec/api/v1/analitica?clave=<ANALITICA_CLAVE>
+
+Eso sirve el panel y deja una cookie, asi que al recargar o cambiar de periodo
+la clave ya no vuelve a aparecer en la barra de direcciones. Dura 30 dias.
+
+**La app no entra aqui.** No tiene pantalla, ni boton, ni sabe que esto
+existe. Es a proposito: el publico no tiene forma de enterarse de que hay
+analitica, y no hay nada que declarar en las fichas de privacidad de la App
+Store ni de Google Play.
+
+**Sin la clave responde 404, no 403.** Un 403 confirma que ahi hay algo y solo
+falta la contraseña, y entonces merece la pena insistir. Un 404 es lo mismo que
+responde cualquier direccion inventada.
+
+La clave se saca con `openssl rand -hex 32` y se pone en `ANALITICA_CLAVE`
+(ver `.env.example`). **Sin esa variable, el panel responde 404 para todo el
+mundo**, tambien para ti.
+
+Los datos sueltos, por si los quieres en bruto:
+
+    GET /api/v1/analitica/datos?dias=30
 
 Ojo con el total: `totales.personas` **no** es la suma de las plataformas ni de
 los dias. PFCOUNT fusiona los HyperLogLogs, asi que quien volvio el martes no
 se cuenta dos veces. Sumar las columnas da un numero mas alto y falso.
 
-### Comprobar la logica
+### Comprobar
 
     npm test
 
-No necesita Redis ni servidor.
+Dos cosas: la logica de los numeros (fechas, plataformas, identificacion) y la
+puerta del panel, con un servidor de verdad. No necesita Redis ni Airtable.
 
 ### Limites conocidos
 
@@ -49,3 +69,6 @@ No necesita Redis ni servidor.
 - Un movil con la app y la web, sin sesion en ninguna, cuenta dos veces.
 - El HyperLogLog es aproximado: con pocos cientos de visitas el numero es
   exacto, a partir de ahi tiene ese ~0,8% de error.
+- La clave viaja en la URL la primera vez, asi que queda en el historial del
+  navegador y puede quedar en los logs del proxy. Despues va solo en la cookie.
+  Si alguna vez se filtra, se cambia `ANALITICA_CLAVE` y listo.

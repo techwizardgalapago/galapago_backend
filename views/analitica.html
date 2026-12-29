@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Que no lo indexe nadie, por si alguna vez se filtra el enlace. -->
+<meta name="robots" content="noindex, nofollow, noarchive">
+<title>GalaGO</title>
+<style>
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 28px 20px 60px;
+    font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    color: #1B2222; background: #F4F6F6;
+  }
+  main { max-width: 760px; margin: 0 auto; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .sub { color: #8A9090; font-size: 13px; margin: 0 0 22px; }
+  .tarjeta { background: #fff; border-radius: 14px; padding: 20px; margin-bottom: 16px; }
+  .periodos { display: flex; gap: 8px; margin-bottom: 18px; flex-wrap: wrap; }
+  button.chip {
+    padding: 7px 16px; border-radius: 80px; border: 1px solid #C9CECE;
+    background: #fff; color: #383A3A; font: inherit; font-size: 13px; cursor: pointer;
+  }
+  button.chip[aria-pressed="true"] { background: #259D4E; border-color: #259D4E; color: #fff; }
+  .total { text-align: center; padding: 8px 0 4px; }
+  .total .n { font-size: 52px; font-weight: 700; color: #259D4E; line-height: 1.05; }
+  .total .q { font-size: 14px; }
+  .total .p { font-size: 12px; color: #8A9090; }
+  h2 { font-size: 15px; margin: 0 0 10px; }
+  table { width: 100%; border-collapse: collapse; }
+  .plat td { padding: 8px 0; border-bottom: 1px solid #EDEDED; }
+  .plat td:last-child { text-align: right; font-weight: 600; }
+  .dias td { padding: 3px 0; font-size: 13px; white-space: nowrap; }
+  .dias td.f { color: #5A6060; width: 92px; }
+  .dias td.n { text-align: right; width: 44px; }
+  .dias td.b { width: 100%; padding: 3px 10px; }
+  .barra { height: 12px; border-radius: 6px; background: #EDEDED; overflow: hidden; }
+  .barra > i { display: block; height: 12px; border-radius: 6px; background: #259D4E; }
+  .nota { font-size: 12px; color: #8A9090; margin: 10px 0 0; }
+  .aviso { color: #C0392B; }
+  @media (prefers-color-scheme: dark) {
+    :root { color-scheme: dark; }
+    body { background: #141717; color: #ECEFEF; }
+    .tarjeta { background: #1D2222; }
+    button.chip { background: #1D2222; border-color: #3A4141; color: #ECEFEF; }
+    .plat td { border-bottom-color: #2A3030; }
+    .barra { background: #2A3030; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>Uso de GalaGO</h1>
+  <p class="sub" id="rango">Cargando…</p>
+
+  <div class="periodos" id="periodos"></div>
+
+  <div class="tarjeta total">
+    <div class="n" id="personas">—</div>
+    <div class="q" id="pregunta">personas distintas</div>
+    <div class="p" id="aperturas"></div>
+  </div>
+
+  <div class="tarjeta">
+    <h2>Por plataforma</h2>
+    <table class="plat"><tbody id="plataformas"></tbody></table>
+    <p class="nota" id="notaPlataformas" hidden></p>
+  </div>
+
+  <div class="tarjeta">
+    <h2>Día a día</h2>
+    <table class="dias"><tbody id="dias"></tbody></table>
+  </div>
+
+  <p class="nota">
+    Los números los cuenta el propio servidor. No hay ninguna librería de analítica
+    en la app y no sale ningún dato a terceros. De quien no ha iniciado sesión no se
+    guarda nada que permita reconocerlo al día siguiente.
+  </p>
+</main>
+
+<script>
+(function () {
+  var NOMBRES = { web: 'Web', ios: 'iPhone', android: 'Android', otra: 'Otra' };
+  var PERIODOS = [7, 30, 90];
+  var SEMANA = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
+  var MESES = ['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
+  var dias = 30;
+
+  // La fecha viene ya en hora de Galapagos: se construye y se lee en UTC para
+  // que el navegador no la corra un dia segun donde este.
+  function nombreDelDia(fecha) {
+    var p = String(fecha).split('-').map(Number);
+    if (!p[0] || !p[1] || !p[2]) return String(fecha);
+    var d = new Date(Date.UTC(p[0], p[1] - 1, p[2]));
+    return SEMANA[d.getUTCDay()] + ' ' + p[2] + ' ' + MESES[p[1] - 1];
+  }
+
+  function texto(id, valor) { document.getElementById(id).textContent = valor; }
+
+  function pintarPeriodos() {
+    var caja = document.getElementById('periodos');
+    caja.innerHTML = '';
+    PERIODOS.forEach(function (n) {
+      var b = document.createElement('button');
+      b.className = 'chip';
+      b.type = 'button';
+      b.textContent = n + ' días';
+      b.setAttribute('aria-pressed', String(n === dias));
+      b.onclick = function () { dias = n; pintarPeriodos(); cargar(); };
+      caja.appendChild(b);
+    });
+  }
+
+  function pintar(datos) {
+    texto('rango', datos.desde + ' → ' + datos.hasta);
+    texto('personas', datos.totales.personas);
+    texto('pregunta', 'personas distintas en ' + dias + ' días');
+    texto('aperturas', datos.totales.peticiones + ' aperturas en total');
+
+    var porPlataforma = datos.totales.personasPorPlataforma || {};
+    var lista = Object.keys(porPlataforma)
+      .map(function (k) { return { clave: k, personas: Number(porPlataforma[k]) || 0 }; })
+      .filter(function (p) { return p.personas > 0; })
+      .sort(function (a, b) { return b.personas - a.personas; });
+
+    var tbody = document.getElementById('plataformas');
+    tbody.innerHTML = '';
+    if (!lista.length) {
+      var vacio = tbody.insertRow();
+      vacio.insertCell().textContent = 'Todavía no hay visitas registradas.';
+    }
+    lista.forEach(function (p) {
+      var fila = tbody.insertRow();
+      fila.insertCell().textContent = NOMBRES[p.clave] || p.clave;
+      fila.insertCell().textContent = p.personas;
+    });
+
+    // Que el desglose sume mas que el total es correcto: quien usa el movil y
+    // la web cuenta una vez en el total y dos aqui. Sin decirlo, cuadrar las
+    // cifras a mano parece imposible y da la sensacion de que esto esta roto.
+    var suma = lista.reduce(function (s, p) { return s + p.personas; }, 0);
+    var nota = document.getElementById('notaPlataformas');
+    nota.hidden = !(suma > Number(datos.totales.personas));
+    nota.textContent =
+      'Las plataformas suman más que el total porque hay gente que usa GalaGO en el ' +
+      'móvil y en la web: ahí cuenta dos veces, y en el total una.';
+
+    // Nunca se divide por cero: con todo a cero saldria un ancho 'NaN%'.
+    var maximo = Math.max(1, ...datos.porDia.map(function (f) { return Number(f.personasTotal) || 0; }));
+    var cuerpo = document.getElementById('dias');
+    cuerpo.innerHTML = '';
+    datos.porDia.slice().reverse().forEach(function (f) {
+      var personas = Number(f.personasTotal) || 0;
+      // Un minimo visible: un dia con una persona y otro con cero no pueden
+      // parecer lo mismo. Y nunca mas de 100%, que se saldria de la tarjeta.
+      var ancho = personas ? Math.min(1, Math.max(0.04, personas / maximo)) : 0;
+      var fila = cuerpo.insertRow();
+      fila.insertCell().outerHTML = '<td class="f">' + nombreDelDia(f.fecha) + '</td>';
+      var celda = fila.insertCell();
+      celda.className = 'b';
+      var barra = document.createElement('div');
+      barra.className = 'barra';
+      var relleno = document.createElement('i');
+      relleno.style.width = (ancho * 100) + '%';
+      barra.appendChild(relleno);
+      celda.appendChild(barra);
+      fila.insertCell().outerHTML = '<td class="n">' + personas + '</td>';
+    });
+  }
+
+  function cargar() {
+    texto('rango', 'Cargando…');
+    // La cookie va sola: la clave no vuelve a aparecer en ninguna URL.
+    fetch('/api/v1/analitica/datos?dias=' + dias, { credentials: 'same-origin' })
+      .then(function (r) {
+        if (!r.ok) throw new Error(r.status);
+        return r.json();
+      })
+      .then(pintar)
+      .catch(function () {
+        var p = document.getElementById('rango');
+        p.className = 'sub aviso';
+        p.textContent = 'No se pudieron cargar los números. Vuelve a entrar con la clave.';
+      });
+  }
+
+  pintarPeriodos();
+  cargar();
+})();
+</script>
+</body>
+</html>
