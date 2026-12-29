@@ -22,6 +22,16 @@ Cada peticion a `/api/v1/*` deja dos marcas en Redis, por plataforma y por dia
 - **errores**: cuantas respuestas de 400 para arriba, por ruta y codigo, en un
   hash por dia. Antes solo nos enterabamos de un fallo si alguien se molestaba
   en reportarlo.
+- **horas**: a que hora del dia (de las islas) se usa la app. Son peticiones y
+  no personas a proposito: personas por hora serian 24 HyperLogLogs al dia,
+  unos 288 KB diarios, para contestar lo mismo.
+- **rutas**: que partes del backend sostienen la app. Dice donde merece la pena
+  optimizar y que se puede tocar con menos miedo.
+- **lentitud**: cuanto tarda el servidor en responder cada tipo de ruta. Se
+  guardan la suma de milisegundos, el numero de respuestas y cuantas pasaron de
+  un segundo. La media sale de los dos primeros, y las lentas van aparte porque
+  la media las esconde: mil respuestas de 50 ms y diez de ocho segundos dan una
+  media estupenda y diez personas enfadadas.
 
 Y aparte, **un HyperLogLog historico que no caduca**, con todo el mundo que ha
 pasado alguna vez. Los que vienen por primera vez un dia son cuanto crecio ese
@@ -34,6 +44,11 @@ persona en el movil y en la web cuenta una vez. Quien no, por un hash de
 IP + navegador con una **sal que cambia cada dia**: dentro del mismo dia se
 reconoce, al dia siguiente ya es otro. Eso es lo que separa "contar cuanta
 gente vino" de "seguir a una persona".
+
+**Cuanta gente vuelve** no se guarda: se calcula. PFCOUNT sobre dos dias da su
+union, asi que los que repiten son `|lunes| + |martes| - |lunes U martes|`. No
+cuesta ni una escritura mas, pero arrastra el error de las tres estimaciones:
+con pocos usuarios el numero baila y lo que vale es la tendencia.
 
 Las claves caducan a los 400 dias.
 
@@ -71,7 +86,7 @@ se cuenta dos veces. Sumar las columnas da un numero mas alto y falso.
 
     npm test
 
-Tres scripts, 55 comprobaciones. No necesitan Redis ni Airtable:
+Cuatro scripts, 78 comprobaciones. No necesitan Redis ni Airtable:
 
 - `verificar-analitica.js`: la logica de los numeros (fechas, plataformas,
   versiones, rutas, gente nueva).
@@ -81,6 +96,14 @@ Tres scripts, 55 comprobaciones. No necesitan Redis ni Airtable:
   simplemente los errores aparecen como peticiones y el panel enseña numeros
   creibles y equivocados.
 - `verificar-panel.js`: la puerta, con un servidor de verdad.
+- `verificar-dibujo.js`: que el panel se pinta. Es una pagina suelta sin
+  herramientas detras, asi que un id mal escrito la deja en blanco sin dar
+  error en ningun sitio.
+
+El doble de Redis de `verificar-resumen.js` responde lo mismo que Redis de
+verdad en lo que importa (un EXPIRE sobre una clave que existe devuelve 1, no
+0). No es un detalle: con un 0 ahi, la comprobacion de la foto del historico
+pasaba igual estando el codigo mal.
 
 ### Limites conocidos
 
@@ -98,6 +121,13 @@ Tres scripts, 55 comprobaciones. No necesitan Redis ni Airtable:
 - La app descarga todo al arrancar y luego navega desde su copia local, asi que
   el servidor ve quien abre la app, no que mira dentro. Saber que eventos se
   miran mas exigiria que la app lo dijera a proposito.
+- La lentitud es la del servidor, no la que nota la persona: no incluye la red
+  ni lo que tarde el telefono en pintar. Algo rapido aqui puede seguir
+  sintiendose lento con mala cobertura; algo lento aqui lo es para todo el
+  mundo, y eso es justo lo que se quiere encontrar.
+- Las horas son las de la peticion, o sea las de cuando la app habla con el
+  servidor. Como descarga todo al arrancar, el pico es el de "cuando se abre la
+  app", no el de "cuando se usa".
 - La clave viaja en la URL la primera vez, asi que queda en el historial del
   navegador y puede quedar en los logs del proxy. Despues va solo en la cookie.
   Si alguna vez se filtra, se cambia `ANALITICA_CLAVE` y listo.

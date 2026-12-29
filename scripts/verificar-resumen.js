@@ -28,6 +28,10 @@ const ejecutar = (comando, claves) => {
   if (comando === "pfcount" && claves.length > 1) {
     return claves.reduce((s, k) => s + (respuestas.get(`pfcount ${k}`) || 0), 0);
   }
+  // Como responde Redis de verdad, que es lo que importa: EXPIRE sobre una
+  // clave que existe devuelve 1. Devolver 0 aqui haria que la prueba de la
+  // foto del historico pasara incluso con el error que viene a cazar.
+  if (comando === "expire") return 1;
   if (comando === "hgetall") return {};
   if (comando === "smembers") return [];
   if (comando === "get") return null;
@@ -45,6 +49,10 @@ const hacerTuberia = () => {
       if (prop === "exec") {
         return async () => pasos.map(([comando, claves]) => [null, ejecutar(comando, claves)]);
       }
+      // length es un numero, no un comando. El servicio lo usa para apuntar en
+      // que posicion de la tuberia va el EXISTS: si aqui devolviera una funcion,
+      // el indice seria basura y la prueba no comprobaria nada.
+      if (prop === "length") return pasos.length;
       return (...args) => {
         pasos.push([String(prop), args.filter((a) => typeof a === "string")]);
         return tuberia;
@@ -54,10 +62,13 @@ const hacerTuberia = () => {
   return tuberia;
 };
 
+// Lo que se escribio fuera de la tuberia (la foto del historico).
+let fotosGuardadas = [];
+
 const redisClient = {
   pipeline: hacerTuberia,
   pfcount: async (...claves) => ejecutar("pfcount", claves),
-  set: async () => "OK",
+  set: async (clave, valor) => { fotosGuardadas.push([clave, valor]); return "OK"; },
 };
 
 const rutaRedis = require.resolve(path.join(__dirname, "..", "libs", "redis.client.js"));
@@ -75,8 +86,13 @@ const {
   claveVersionesDelDia,
   clavePersonasVersion,
   claveHistorico,
+  claveHoras,
+  claveRutas,
+  claveLentitud,
+  campoLentitud,
   miembroDeVersion,
   miembroDeError,
+  UMBRAL_LENTO_MS,
 } = require("../libs/analitica.keys");
 
 let hechas = 0;
@@ -111,6 +127,19 @@ const prueba = async (nombre, fn) => {
   responder("pfcount", claveHistorico(), 145);
   // Errores de hoy.
   responder("hgetall", claveErrores(HOY), { [miembroDeError("/api/v1/events/recA", 500)]: "4" });
+  // Horas, rutas y tiempos de hoy.
+  responder("hgetall", claveHoras(HOY), { "9": "300", "20": "900", "99": "7" });
+  responder("hgetall", claveRutas(HOY), { events: "400", "venues/:id": "250" });
+  responder("hgetall", claveLentitud(HOY), {
+    [campoLentitud("events", "ms")]: "40000",
+    [campoLentitud("events", "veces")]: "400",
+    [campoLentitud("events", "lentas")]: "3",
+    [campoLentitud("venues/:id", "ms")]: "500",
+    [campoLentitud("venues/:id", "veces")]: "250",
+  });
+  // Union de los dos dias, para la retencion: 11+12+21+22 = 66 por separado,
+  // pero el doble suma las claves, asi que la union sale 66 y no hay
+  // solapamiento. Se comprueba el recorte, no un numero inventado.
   // Versiones vistas hoy.
   responder("smembers", claveVersionesDelDia(HOY), [miembroDeVersion("ios", "1.0.0")]);
   responder("pfcount", clavePersonasVersion("ios", "1.0.0", HOY), 22);
@@ -155,6 +184,49 @@ const prueba = async (nombre, fn) => {
     assert.equal(datos.porDia[0].fecha, AYER);
   });
 
+  await prueba("las horas no se cruzan con las rutas ni con los tiempos", () => {
+    const h = Object.fromEntries(datos.horas.map((x) => [x.hora, x.peticiones]));
+    assert.equal(h[9], 300);
+    assert.equal(h[20], 900);
+    assert.equal(datos.horas.length, 24, "siempre las 24 horas");
+    // Un campo que no es una hora no puede colarse como si lo fuera.
+    assert.equal(datos.horas.some((x) => x.peticiones === 7), false);
+  });
+
+  await prueba("que partes se usan sale ordenado de mas a menos", () => {
+    assert.deepEqual(datos.rutas, [
+      { grupo: "events", veces: 400 },
+      { grupo: "venues/:id", veces: 250 },
+    ]);
+  });
+
+  await prueba("la media es la suma partida por las veces, no la media de medias", () => {
+    const events = datos.lentitud.find((f) => f.grupo === "events");
+    const venues = datos.lentitud.find((f) => f.grupo === "venues/:id");
+    assert.equal(events.media, 100); // 40000 / 400
+    assert.equal(events.lentas, 3);
+    assert.equal(venues.media, 2); // 500 / 250
+    assert.equal(venues.lentas, 0, "sin campo 'lentas' es cero, no undefined");
+    // Primero lo que mas duele. Si se ordenara por la media, 'events' (100 ms)
+    // iria delante igual, asi que esto comprueba el criterio de verdad.
+    assert.equal(datos.lentitud[0].grupo, "events");
+    assert.equal(datos.totales.lentas, 3);
+    // Pesada por el numero de respuestas: (40000 + 500) / 650 = 62.
+    assert.equal(datos.totales.mediaMs, 62);
+  });
+
+  await prueba("quien repite no puede ser mas que el dia mas pequeño", () => {
+    // Ayer 23 personas, hoy 43, y el doble da 66 de union: la resta sale 0.
+    // Lo que se comprueba es que nunca pase del menor de los dos dias ni baje
+    // de cero, que es lo unico que una resta de estimaciones puede hacer mal.
+    assert.equal(datos.retencion.length, 1);
+    const r = datos.retencion[0];
+    assert.equal(r.fecha, AYER);
+    assert.equal(r.siguiente, HOY);
+    assert.ok(r.vuelven >= 0 && r.vuelven <= Math.min(r.personas, 43), JSON.stringify(r));
+    assert.ok(r.porcentaje >= 0 && r.porcentaje <= 100, String(r.porcentaje));
+  });
+
   console.log("\nSin nada guardado todavia");
   respuestas.clear();
   const vacio = await resumen({ dias: 2, cuando });
@@ -164,6 +236,13 @@ const prueba = async (nombre, fn) => {
     assert.equal(vacio.totales.errores, 0);
     assert.deepEqual(vacio.versiones, []);
     assert.deepEqual(vacio.errores, []);
+    assert.deepEqual(vacio.rutas, []);
+    assert.deepEqual(vacio.lentitud, []);
+    assert.equal(vacio.totales.lentas, 0);
+    assert.equal(vacio.totales.mediaMs, 0);
+    assert.equal(vacio.horas.length, 24);
+    assert.equal(vacio.horas.every((h) => h.peticiones === 0), true);
+    assert.equal(vacio.retencion[0].porcentaje, null, "sin nadie, null y no 0%");
     const texto = JSON.stringify(vacio);
     assert.ok(!texto.includes("undefined"), "no se cuela 'undefined'");
     assert.ok(!texto.includes("NaN"), "no se cuela 'NaN'");
@@ -176,14 +255,32 @@ const prueba = async (nombre, fn) => {
   console.log("\nAl apuntar una visita");
   respuestas.clear();
 
+  fotosGuardadas = [];
   await registrarVisita({
     plataforma: "ios", version: "1.0.0", ruta: "/api/v1/events", estado: 200,
-    usuario: "recUSER", ip: "1.1.1.1", navegador: "app", cuando,
+    duracionMs: 1500, usuario: "recUSER", ip: "1.1.1.1", navegador: "app", cuando,
   });
   const buena = ultimosPasos.map(([comando, claves]) => comando + " " + claves[0]);
 
   await prueba("una respuesta buena no apunta ningun error", () => {
-    assert.ok(!buena.some((paso) => paso.startsWith("hincrby")), buena.join("\n"));
+    assert.ok(!buena.includes("hincrby " + claveErrores(HOY)), buena.join("\n"));
+  });
+
+  await prueba("se apunta la hora, la ruta y lo que tardo", () => {
+    assert.ok(buena.includes("hincrby " + claveHoras(HOY)));
+    assert.ok(buena.includes("hincrby " + claveRutas(HOY)));
+    assert.ok(buena.includes("hincrby " + claveLentitud(HOY)));
+    const campos = ultimosPasos
+      .filter(([c, k]) => c === "hincrby" && k[0] === claveLentitud(HOY))
+      .map(([, k]) => k[1]);
+    assert.ok(campos.includes(campoLentitud("events", "ms")), campos.join("|"));
+    assert.ok(campos.includes(campoLentitud("events", "veces")));
+    // 1500 ms pasa del umbral, asi que ademas cuenta como lenta.
+    assert.ok(UMBRAL_LENTO_MS <= 1500);
+    assert.ok(campos.includes(campoLentitud("events", "lentas")), campos.join("|"));
+    // La hora: las 12 del mediodia en Galapagos.
+    const hora = ultimosPasos.find(([c, k]) => c === "hincrby" && k[0] === claveHoras(HOY));
+    assert.equal(hora[1][1], "12");
   });
 
   await prueba("se apunta persona, peticion, version e historico", () => {
@@ -200,17 +297,48 @@ const prueba = async (nombre, fn) => {
     assert.ok(expiraciones.includes(clavePersonas("ios", HOY)));
   });
 
+  fotosGuardadas = [];
   await registrarVisita({
     plataforma: "web", version: "1.0.0", ruta: "/api/v1/events/recABC", estado: 500,
-    usuario: null, ip: "1.1.1.1", navegador: "Chrome", cuando,
+    duracionMs: 20, usuario: null, ip: "1.1.1.1", navegador: "Chrome", cuando,
   });
   const mala = ultimosPasos.map(([comando, claves]) => comando + " " + claves[0]);
 
   await prueba("un 500 si apunta el error, con su ruta y su codigo", () => {
     assert.ok(mala.includes("hincrby " + claveErrores(HOY)), mala.join("\n"));
-    const paso = ultimosPasos.find(([c]) => c === "hincrby");
+    // Por clave y no el primer hincrby que aparezca: ahora hay varios (horas,
+    // rutas, lentitud) y el primero no es el del error.
+    const paso = ultimosPasos.find(([c, k]) => c === "hincrby" && k[0] === claveErrores(HOY));
     assert.ok(paso[1].includes(miembroDeError("/api/v1/events/recABC", 500)), paso[1].join("|"));
   });
+
+  await prueba("la foto del historico se toma aunque la peticion falle", () => {
+    // El EXISTS se leia por el final de la tuberia, pero detras de el solo a
+    // veces se añaden comandos (los errores, la lentitud). En una peticion que
+    // fallaba se leia un EXPIRE, que vale 1, o sea 'ya estaba': la foto no se
+    // tomaba nunca y los nuevos de ese dia se quedaban en null para siempre.
+    // La visita de justo arriba es la del 500.
+    assert.equal(fotosGuardadas.length, 1, JSON.stringify(fotosGuardadas));
+    assert.equal(fotosGuardadas[0][0], claveHistoricoAlEmpezar(HOY));
+  });
+
+  for (const mala of [undefined, -1, NaN, Infinity, "vaya"]) {
+    fotosGuardadas = [];
+    await registrarVisita({
+      plataforma: "web", version: "1.0.0", ruta: "/api/v1/events", estado: 200,
+      duracionMs: mala, usuario: "recUSER", ip: "1.1.1.1", navegador: "app", cuando,
+    });
+    const pasos = ultimosPasos.map(([c, k]) => c + " " + k[0]);
+    await prueba(`una duracion de '${String(mala)}' no ensucia la media`, () => {
+      // Un valor raro se sumaria al total del dia para siempre y dejaria la
+      // media inservible sin que nada diera error.
+      assert.ok(!pasos.includes("hincrby " + claveLentitud(HOY)), pasos.join("\n"));
+      // Y aun asi lo demas se sigue apuntando: la lentitud es lo unico que se
+      // salta, no la visita entera.
+      assert.ok(pasos.includes("hincrby " + claveHoras(HOY)));
+      assert.equal(fotosGuardadas.length, 1, "la foto se toma igual");
+    });
+  }
 
   console.log(`\n${hechas} comprobaciones pasadas${process.exitCode ? " (con fallos)" : ""}\n`);
 })();

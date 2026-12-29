@@ -27,6 +27,13 @@ const {
   miembroDeVersion,
   partirMiembroDeVersion,
   claveErrores,
+  claveHoras,
+  horaLocal,
+  HORAS,
+  claveRutas,
+  claveLentitud,
+  UMBRAL_LENTO_MS,
+  campoLentitud,
   grupoDeRuta,
   esError,
   miembroDeError,
@@ -39,7 +46,11 @@ const {
 const {
   diaSiguiente,
   calcularNuevos,
+  calcularRetencion,
   erroresDelPeriodo,
+  horasDelPeriodo,
+  rutasDelPeriodo,
+  lentitudDelPeriodo,
 } = require("./analitica.puro");
 
 // Trece meses: deja comparar con el mismo mes del año pasado y luego se borra
@@ -51,7 +62,17 @@ const TODAS = [...PLATAFORMAS, PLATAFORMA_DESCONOCIDA];
 /**
  * Apunta una visita. No devuelve nada util y no debe hacer esperar a nadie.
  */
-async function registrarVisita({ plataforma, version, ruta, estado, usuario, ip, navegador, cuando }) {
+async function registrarVisita({
+  plataforma,
+  version,
+  ruta,
+  estado,
+  duracionMs,
+  usuario,
+  ip,
+  navegador,
+  cuando,
+}) {
   const fecha = fechaLocal(cuando);
   const visitante = identificarVisitante({
     usuario,
@@ -67,6 +88,10 @@ async function registrarVisita({ plataforma, version, ruta, estado, usuario, ip,
   const kVersiones = claveVersionesDelDia(fecha);
   const kHistorico = claveHistorico();
   const kInicio = claveHistoricoAlEmpezar(fecha);
+  const kHoras = claveHoras(fecha);
+  const kRutas = claveRutas(fecha);
+  const kLentitud = claveLentitud(fecha);
+  const grupo = grupoDeRuta(ruta);
 
   // Una tuberia y no diez idas y vueltas: es una peticion mas por cada
   // peticion de la app, conviene que cueste lo menos posible.
@@ -83,7 +108,25 @@ async function registrarVisita({ plataforma, version, ruta, estado, usuario, ip,
     // El historico no caduca: es lo que distingue a quien viene por primera
     // vez de quien ya habia venido.
     .pfadd(kHistorico, visitante)
-    .exists(kInicio);
+    // A que hora pasa esto, con el reloj de las islas.
+    .hincrby(kHoras, String(horaLocal(cuando)), 1)
+    .expire(kHoras, CADUCIDAD_SEG)
+    // Que parte de la app se esta usando.
+    .hincrby(kRutas, grupo, 1)
+    .expire(kRutas, CADUCIDAD_SEG);
+
+  // Cuanto tardo. Solo si llega un numero sensato: un valor raro aqui se
+  // sumaria para siempre al total del dia y dejaria la media inservible sin
+  // que nada diera error.
+  const ms = Number(duracionMs);
+  if (Number.isFinite(ms) && ms >= 0) {
+    tuberia.hincrby(kLentitud, campoLentitud(grupo, "ms"), Math.round(ms));
+    tuberia.hincrby(kLentitud, campoLentitud(grupo, "veces"), 1);
+    if (ms >= UMBRAL_LENTO_MS) {
+      tuberia.hincrby(kLentitud, campoLentitud(grupo, "lentas"), 1);
+    }
+    tuberia.expire(kLentitud, CADUCIDAD_SEG);
+  }
 
   // Los errores solo se apuntan cuando los hay. Un hash por dia, no una clave
   // por combinacion: una sola clave, se lee de una vez y no crece sin control.
@@ -91,6 +134,14 @@ async function registrarVisita({ plataforma, version, ruta, estado, usuario, ip,
     tuberia.hincrby(claveErrores(fecha), miembroDeError(ruta, estado), 1);
     tuberia.expire(claveErrores(fecha), CADUCIDAD_SEG);
   }
+
+  // La posicion del EXISTS se apunta aqui y no se busca luego por el final de
+  // la lista: detras de el se añaden comandos solo a veces (los errores, la
+  // lentitud), asi que 'el ultimo resultado' no es siempre el mismo comando.
+  // Leerlo por el final daba el valor de un EXPIRE, que vale 1, o sea que en
+  // una peticion que fallara la foto del historico no se tomaba nunca.
+  const indiceExiste = tuberia.length;
+  tuberia.exists(kInicio);
 
   const resultados = await tuberia.exec();
 
@@ -101,7 +152,7 @@ async function registrarVisita({ plataforma, version, ruta, estado, usuario, ip,
   // esa primera peticion ya se ha sumado al historico, asi que el numero puede
   // quedarse corto por uno; con un margen de error del 0,8% en el propio
   // HyperLogLog, esa persona es ruido.
-  const [, yaEstaba] = resultados?.[resultados.length - 1] ?? [];
+  const [, yaEstaba] = resultados?.[indiceExiste] ?? [];
   if (!yaEstaba) {
     const cuenta = await redisClient.pfcount(kHistorico);
     // NX: si dos peticiones entran a la vez, la segunda no pisa a la primera.
@@ -170,6 +221,9 @@ async function resumen({ dias = 30, cuando } = {}) {
     // tambien el del dia de despues del ultimo.
     lectura.get(claveHistoricoAlEmpezar(fecha));
     lectura.hgetall(claveErrores(fecha));
+    lectura.hgetall(claveHoras(fecha));
+    lectura.hgetall(claveRutas(fecha));
+    lectura.hgetall(claveLentitud(fecha));
   }
   // El dia siguiente al ultimo, para poder cerrar la cuenta de nuevos del
   // ultimo dia. Si es hoy, todavia no hay foto: se usa el historico actual.
@@ -190,6 +244,9 @@ async function resumen({ dias = 30, cuando } = {}) {
     const [, personasTotal] = resultados[i++] ?? [];
     const [, historicoAlEmpezar] = resultados[i++] ?? [];
     const [, erroresDelDia] = resultados[i++] ?? [];
+    const [, horasDelDia] = resultados[i++] ?? [];
+    const [, rutasDelDia] = resultados[i++] ?? [];
+    const [, lentitudDelDia] = resultados[i++] ?? [];
     fila.personasTotal = Number(personasTotal ?? 0);
     fila.peticionesTotal = TODAS.reduce((suma, p) => suma + fila.peticiones[p], 0);
     // Se guarda en bruto; los nuevos se calculan despues, cuando ya se tienen
@@ -203,6 +260,11 @@ async function resumen({ dias = 30, cuando } = {}) {
       veces: Number(veces) || 0,
     }));
     fila.erroresTotal = fila.errores.reduce((suma, e) => suma + e.veces, 0);
+    // En bruto: las cuentas del periodo se hacen luego, con todos los dias
+    // juntos y sin tocar Redis (ver analitica.puro.js).
+    fila.horas = horasDelDia || {};
+    fila.rutas = rutasDelDia || {};
+    fila.lentitud = lentitudDelDia || {};
     porDia.push(fila);
   }
 
@@ -219,6 +281,15 @@ async function resumen({ dias = 30, cuando } = {}) {
   union.pfcount(
     ...fechas.flatMap((fecha) => TODAS.map((plataforma) => clavePersonas(plataforma, fecha)))
   );
+  // La union de cada par de dias seguidos. Con eso y el total de cada dia se
+  // saca cuanta gente repitio al dia siguiente, sin guardar nada mas.
+  const pares = fechas.slice(0, -1);
+  pares.forEach((fecha, indice) => {
+    const manana = fechas[indice + 1];
+    union.pfcount(
+      ...[fecha, manana].flatMap((f) => TODAS.map((plataforma) => clavePersonas(plataforma, f)))
+    );
+  });
   const totales = await union.exec();
 
   const personasPorPlataforma = {};
@@ -226,10 +297,18 @@ async function resumen({ dias = 30, cuando } = {}) {
     personasPorPlataforma[plataforma] = Number(totales[indice]?.[1] ?? 0);
   });
 
-  const [versiones, errores] = await Promise.all([
-    personasPorVersion(fechas),
-    erroresDelPeriodo(porDia),
-  ]);
+  // Las uniones de pares empiezan justo detras de las plataformas y del total.
+  const primeraUnion = TODAS.length + 1;
+  const retencion = calcularRetencion(
+    porDia,
+    pares.map((_, indice) => Number(totales[primeraUnion + indice]?.[1] ?? 0))
+  );
+
+  const versiones = await personasPorVersion(fechas);
+  const errores = erroresDelPeriodo(porDia);
+  const horas = horasDelPeriodo(porDia);
+  const rutas = rutasDelPeriodo(porDia);
+  const lentitud = lentitudDelPeriodo(porDia);
 
   return {
     desde: fechas[0],
@@ -238,6 +317,11 @@ async function resumen({ dias = 30, cuando } = {}) {
     porDia,
     versiones,
     errores,
+    horas,
+    rutas,
+    lentitud,
+    retencion,
+    umbralLentoMs: UMBRAL_LENTO_MS,
     totales: {
       // El total NO es la suma de las plataformas: quien usa la app en el
       // movil y en la web es una sola persona, y con sesion iniciada se
@@ -252,6 +336,15 @@ async function resumen({ dias = 30, cuando } = {}) {
         (suma, fila) => (fila.nuevos === null ? suma : suma + fila.nuevos),
         0
       ),
+      lentas: lentitud.reduce((suma, f) => suma + f.lentas, 0),
+      // La media del periodo entero, pesada por el numero de respuestas y no
+      // promediando las medias de cada grupo (ver lentitudDelPeriodo).
+      mediaMs: (() => {
+        const veces = lentitud.reduce((suma, f) => suma + f.veces, 0);
+        if (!veces) return 0;
+        const ms = lentitud.reduce((suma, f) => suma + f.media * f.veces, 0);
+        return Math.round(ms / veces);
+      })(),
     },
   };
 }

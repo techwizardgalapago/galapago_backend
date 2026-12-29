@@ -48,6 +48,12 @@ function analitica(req, res, next) {
   // Que no se cuente a si misma: pedir el panel no es usar la app.
   if (req.path.startsWith("/api/v1/analitica")) return next();
 
+  // Cuando empezo, para saber cuanto tardo. Se usa el reloj monotono y no
+  // Date.now(): si el servidor ajusta la hora por NTP mientras se responde,
+  // una resta de fechas puede salir negativa o disparatada, y eso iria a
+  // parar directo a la media del dia.
+  const empezo = process.hrtime.bigint();
+
   const datos = {
     plataforma: req.headers["x-galago-plataforma"],
     version: req.headers["x-galago-version"],
@@ -63,7 +69,8 @@ function analitica(req, res, next) {
   // El codigo de respuesta se lee aqui dentro y no arriba: en 'finish' ya esta
   // decidido, que es justo el motivo de contar al final y no al principio.
   res.once("finish", () => {
-    registrarVisita({ ...datos, estado: res.statusCode }).catch((error) => {
+    const duracionMs = Number(process.hrtime.bigint() - empezo) / 1e6;
+    registrarVisita({ ...datos, estado: res.statusCode, duracionMs }).catch((error) => {
       console.log("analitica: no se pudo registrar la visita:", error.message);
     });
   });

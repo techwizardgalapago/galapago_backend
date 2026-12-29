@@ -7,13 +7,23 @@
 const assert = require("node:assert/strict");
 
 const { claveCorrecta, claveDePeticion } = require("../libs/analitica.acceso");
-const { calcularNuevos, erroresDelPeriodo } = require("../services/analitica.puro");
+const {
+  calcularNuevos,
+  calcularRetencion,
+  erroresDelPeriodo,
+  horasDelPeriodo,
+  rutasDelPeriodo,
+  lentitudDelPeriodo,
+} = require("../services/analitica.puro");
 const {
   PLATAFORMA_DESCONOCIDA,
   GRUPO_DESCONOCIDO,
   VERSION_DESCONOCIDA,
   normalizarVersion,
   grupoDeRuta,
+  horaLocal,
+  campoLentitud,
+  partirCampoLentitud,
   esError,
   miembroDeError,
   partirMiembroDeError,
@@ -276,5 +286,124 @@ console.log("\nQuien entra al panel");
     assert.equal(claveDePeticion(req), "a/b+c");
   });
 }
+
+// ---------------------------------------------------------------------------
+// Horas, retencion, rutas y lentitud
+// ---------------------------------------------------------------------------
+
+prueba("la hora es la de las islas, no la del servidor", () => {
+  // Las 02:00 UTC son las 20:00 del dia anterior en Galapagos. Si se usara la
+  // hora UTC, toda la actividad de la noche apareceria de madrugada y el grafico
+  // de horas punta diria justo lo contrario de lo que pasa.
+  assert.equal(horaLocal(new Date("2026-12-29T02:00:00Z")), 20);
+  assert.equal(horaLocal(new Date("2026-12-29T18:00:00Z")), 12);
+  assert.equal(horaLocal(new Date("2026-12-29T06:00:00Z")), 0);
+});
+
+prueba("una ruta inventada no crea un campo nuevo en el hash", () => {
+  // Antes, cualquier segundo segmento que no empezara por 'rec' pasaba tal
+  // cual: pedir /api/v1/venues/aaa1, aaa2, aaa3... creaba un campo por intento
+  // y el hash del dia crecia sin limite.
+  assert.equal(grupoDeRuta("/api/v1/venues/aaa1"), "venues/:id");
+  assert.equal(grupoDeRuta("/api/v1/venues/aaa2"), "venues/:id");
+  assert.equal(grupoDeRuta("/api/v1/venues/recABC123"), "venues/:id");
+  assert.equal(grupoDeRuta("/api/v1/venues/../../etc/passwd"), "venues/:id");
+});
+
+prueba("las rutas que existen de verdad se siguen distinguiendo", () => {
+  // Si todo fuera ':id', un fallo en el login y uno en el registro contarian
+  // juntos, que es justo lo que no se quiere saber.
+  assert.equal(grupoDeRuta("/api/v1/auth/login"), "auth/login");
+  assert.equal(grupoDeRuta("/api/v1/auth/sign-up"), "auth/sign-up");
+  assert.equal(grupoDeRuta("/api/v1/users/me"), "users/me");
+  assert.equal(grupoDeRuta("/api/v1/venues/mine"), "venues/mine");
+  assert.equal(grupoDeRuta("/api/v1/events"), "events");
+});
+
+prueba("el campo de lentitud se parte por el final", () => {
+  // El grupo lleva barras dentro ('events/:id'), asi que partir por la primera
+  // barra vertical no valdria si algun dia el grupo tuviera una.
+  const { grupo, medida } = partirCampoLentitud(campoLentitud("events/:id", "ms"));
+  assert.equal(grupo, "events/:id");
+  assert.equal(medida, "ms");
+});
+
+prueba("las horas salen siempre las 24, y solo las 24", () => {
+  const horas = horasDelPeriodo([
+    { horas: { 0: "5", 9: "10", 23: "2", 99: "1000", hola: "7" } },
+    { horas: { 9: "1" } },
+  ]);
+  assert.equal(horas.length, 24);
+  assert.equal(horas[9].peticiones, 11, "se suman los dias");
+  assert.equal(horas[0].peticiones, 5);
+  assert.equal(horas[12].peticiones, 0, "una hora sin nada es cero, no falta");
+  // Un campo que no es una hora no se cuela como si lo fuera.
+  assert.equal(horas.some((h) => h.peticiones === 1000 || h.peticiones === 7), false);
+});
+
+prueba("las rutas se suman entre dias y salen de mas a menos", () => {
+  const rutas = rutasDelPeriodo([
+    { rutas: { events: "10", "venues/:id": "50" } },
+    { rutas: { events: "100" } },
+  ]);
+  assert.deepEqual(rutas, [
+    { grupo: "events", veces: 110 },
+    { grupo: "venues/:id", veces: 50 },
+  ]);
+});
+
+prueba("la media de lentitud se pesa por respuestas, no por dias", () => {
+  // Un dia de 1 respuesta de 1000 ms y otro de 999 de 10 ms. Promediar las
+  // medias de cada dia daria ~505 ms; lo correcto son 11 ms.
+  const lento = lentitudDelPeriodo([
+    { lentitud: { "events|ms": "1000", "events|veces": "1", "events|lentas": "1" } },
+    { lentitud: { "events|ms": "9990", "events|veces": "999" } },
+  ]);
+  assert.equal(lento.length, 1);
+  assert.equal(lento[0].veces, 1000);
+  assert.equal(lento[0].media, 11);
+  assert.equal(lento[0].lentas, 1);
+});
+
+prueba("una medida desconocida no suma en ningun sitio", () => {
+  const lento = lentitudDelPeriodo([
+    { lentitud: { "events|ms": "100", "events|veces": "10", "events|loquesea": "99999" } },
+  ]);
+  assert.equal(lento[0].media, 10);
+  assert.equal(lento[0].lentas, 0);
+});
+
+prueba("quien repite nunca pasa del dia mas pequeño ni baja de cero", () => {
+  const porDia = [
+    { fecha: "2026-12-01", personasTotal: 100 },
+    { fecha: "2026-12-02", personasTotal: 40 },
+  ];
+  // Union 110: repiten 100 + 40 - 110 = 30, que cabe en el dia de 40.
+  assert.deepEqual(calcularRetencion(porDia, [110]), [
+    { fecha: "2026-12-01", siguiente: "2026-12-02", personas: 100, vuelven: 30, porcentaje: 30 },
+  ]);
+  // Union 101: la resta da 39... pero con una union tan baja el solapamiento
+  // real no puede pasar de 40. Se recorta ahi.
+  assert.equal(calcularRetencion(porDia, [101])[0].vuelven, 39);
+  // Union 140 (ningun solapamiento): la resta da 0, no un negativo.
+  assert.equal(calcularRetencion(porDia, [140])[0].vuelven, 0);
+  // Union 1: la resta se dispara; se recorta al menor de los dos dias.
+  assert.equal(calcularRetencion(porDia, [1])[0].vuelven, 40);
+});
+
+prueba("sin nadie el primer dia no hay porcentaje, y no es 0%", () => {
+  const sinNadie = calcularRetencion(
+    [{ fecha: "a", personasTotal: 0 }, { fecha: "b", personasTotal: 5 }],
+    [5]
+  );
+  // Un 0% se leeria como 'no volvio nadie' en vez de 'no habia nadie'.
+  assert.equal(sinNadie[0].porcentaje, null);
+  assert.equal(sinNadie[0].vuelven, 0);
+});
+
+prueba("con un solo dia no hay pares que comparar", () => {
+  assert.deepEqual(calcularRetencion([{ fecha: "a", personasTotal: 9 }], []), []);
+  assert.deepEqual(calcularRetencion([], []), []);
+});
 
 console.log(`\n${hechas} comprobaciones pasadas${process.exitCode ? " (con fallos)" : ""}\n`);

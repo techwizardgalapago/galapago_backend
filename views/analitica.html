@@ -47,6 +47,13 @@
   .mal b { color: #C0392B; }
   td.cod { text-align: right; font-variant-numeric: tabular-nums; }
   .aviso { color: #C0392B; }
+  .horas { display: flex; align-items: flex-end; gap: 2px; height: 90px; margin-bottom: 6px; }
+  .horas > div { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; height: 100%; }
+  .horas i { display: block; background: #259D4E; border-radius: 3px 3px 0 0; min-height: 2px; }
+  .horasPie { display: flex; gap: 2px; font-size: 10px; color: #8A9090; }
+  .horasPie > div { flex: 1; text-align: center; }
+  .horasPie > div.off { visibility: hidden; }
+  td.cod small { color: #8A9090; font-variant-numeric: tabular-nums; }
   @media (prefers-color-scheme: dark) {
     :root { color-scheme: dark; }
     body { background: #141717; color: #ECEFEF; }
@@ -73,6 +80,7 @@
   <div class="tarjeta cifras">
     <div><b id="nuevos">—</b><span>vienen por primera vez</span></div>
     <div><b id="errores">—</b><span>peticiones con error</span></div>
+    <div><b id="lentas">—</b><span id="etiquetaLentas">respuestas lentas</span></div>
   </div>
 
   <div class="tarjeta">
@@ -98,6 +106,41 @@
       Son respuestas con código 400 o superior. Un 401 suele ser una sesión
       caducada y es normal; un 500 nunca lo es.
     </p>
+  </div>
+
+  <div class="tarjeta">
+    <h2>A qué hora se usa</h2>
+    <div class="horas" id="horas"></div>
+    <div class="horasPie" id="horasPie"></div>
+    <p class="nota">
+      Hora de Galápagos. Son peticiones, no personas: sirve para ver cuándo hay
+      movimiento, que es cuando conviene no estar desplegando.
+    </p>
+  </div>
+
+  <div class="tarjeta">
+    <h2>¿Vuelve la gente?</h2>
+    <table class="plat"><tbody id="retencion"></tbody></table>
+    <p class="nota">
+      De la gente de un día, cuánta volvió al día siguiente. Es una estimación
+      a partir de los mismos resúmenes de siempre, así que con pocos usuarios
+      el número baila: mira la tendencia, no el dato suelto.
+    </p>
+  </div>
+
+  <div class="tarjeta">
+    <h2>Qué partes se usan</h2>
+    <table class="plat"><tbody id="rutas"></tbody></table>
+    <p class="nota">
+      Peticiones por zona del backend. Dice dónde merece la pena optimizar y
+      qué se puede tocar con menos miedo.
+    </p>
+  </div>
+
+  <div class="tarjeta">
+    <h2>Qué va lento</h2>
+    <table class="plat"><tbody id="lentitud"></tbody></table>
+    <p class="nota" id="notaLentitud"></p>
   </div>
 
   <div class="tarjeta">
@@ -156,6 +199,11 @@
     texto('aperturas', datos.totales.peticiones + ' aperturas en total');
     texto('nuevos', datos.totales.nuevos);
     texto('errores', datos.totales.errores);
+    var umbral = Number(datos.umbralLentoMs) || 1000;
+    texto('lentas', datos.totales.lentas === undefined ? '—' : datos.totales.lentas);
+    texto('etiquetaLentas', 'respuestas de más de ' + (umbral / 1000) + ' s');
+    document.getElementById('lentas').parentNode.className =
+      Number(datos.totales.lentas) > 0 ? 'mal' : '';
     // En rojo solo si los hay: un cero en rojo asusta sin motivo.
     document.getElementById('errores').parentNode.className =
       datos.totales.errores > 0 ? 'mal' : '';
@@ -215,6 +263,85 @@
       cod.className = 'cod';
       cod.textContent = e.codigo + ' · ' + e.veces;
     });
+
+    // A que hora se usa. Mismo cuidado que en las barras de abajo: nunca se
+    // divide por cero y nunca se pasa del 100%.
+    var horas = datos.horas || [];
+    var topeHora = Math.max(1, ...horas.map(function (h) { return Number(h.peticiones) || 0; }));
+    var cajaHoras = document.getElementById('horas');
+    var pieHoras = document.getElementById('horasPie');
+    cajaHoras.innerHTML = '';
+    pieHoras.innerHTML = '';
+    horas.forEach(function (h) {
+      var veces = Number(h.peticiones) || 0;
+      var col = document.createElement('div');
+      var barra = document.createElement('i');
+      barra.style.height = (veces ? Math.min(1, Math.max(0.03, veces / topeHora)) * 100 : 0) + '%';
+      barra.title = h.hora + ':00 · ' + veces + ' peticiones';
+      col.appendChild(barra);
+      cajaHoras.appendChild(col);
+      // Solo cada tres horas: con las 24 no cabe ningun numero y se solapan.
+      var pie = document.createElement('div');
+      pie.textContent = h.hora;
+      if (h.hora % 3 !== 0) pie.className = 'off';
+      pieHoras.appendChild(pie);
+    });
+
+    // Vuelve la gente.
+    var retencion = document.getElementById('retencion');
+    retencion.innerHTML = '';
+    var pares = (datos.retencion || []).slice().reverse();
+    if (!pares.length) {
+      retencion.insertRow().insertCell().textContent = 'Hacen falta al menos dos días.';
+    }
+    pares.forEach(function (r) {
+      var fila = retencion.insertRow();
+      fila.insertCell().textContent =
+        nombreDelDia(r.fecha) + ' → ' + nombreDelDia(r.siguiente);
+      var celda = fila.insertCell();
+      celda.className = 'cod';
+      // Sin nadie el primer dia no hay porcentaje posible, y un 0% ahi se
+      // leeria como 'no volvio nadie' en vez de 'no habia nadie'.
+      celda.innerHTML =
+        r.porcentaje === null || r.porcentaje === undefined
+          ? '–'
+          : r.porcentaje + '% <small>(' + r.vuelven + ' de ' + r.personas + ')</small>';
+    });
+
+    // Que partes se usan.
+    var rutas = document.getElementById('rutas');
+    rutas.innerHTML = '';
+    if (!datos.rutas || !datos.rutas.length) {
+      rutas.insertRow().insertCell().textContent = 'Todavía no hay peticiones registradas.';
+    }
+    (datos.rutas || []).forEach(function (r) {
+      var fila = rutas.insertRow();
+      fila.insertCell().textContent = r.grupo;
+      fila.insertCell().textContent = r.veces;
+    });
+
+    // Que va lento.
+    var lentitud = document.getElementById('lentitud');
+    lentitud.innerHTML = '';
+    if (!datos.lentitud || !datos.lentitud.length) {
+      lentitud.insertRow().insertCell().textContent = 'Todavía no hay tiempos registrados.';
+    }
+    (datos.lentitud || []).forEach(function (f) {
+      var fila = lentitud.insertRow();
+      fila.insertCell().textContent = f.grupo;
+      var celda = fila.insertCell();
+      celda.className = 'cod';
+      celda.innerHTML =
+        f.media + ' ms' +
+        (f.lentas > 0 ? ' <small>· ' + f.lentas + ' lentas</small>' : '');
+    });
+    texto(
+      'notaLentitud',
+      'Media de lo que tarda el servidor en responder, y cuántas pasaron de ' +
+        umbral / 1000 + ' s. No incluye la red ni lo que tarde el teléfono en pintar, ' +
+        'así que algo rápido aquí puede seguir sintiéndose lento con mala cobertura. ' +
+        'La media del periodo entero es de ' + (datos.totales.mediaMs || 0) + ' ms.'
+    );
 
     // Nunca se divide por cero: con todo a cero saldria un ancho 'NaN%'.
     var maximo = Math.max(1, ...datos.porDia.map(function (f) { return Number(f.personasTotal) || 0; }));

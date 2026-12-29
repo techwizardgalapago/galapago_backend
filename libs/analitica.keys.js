@@ -114,6 +114,25 @@ const GRUPOS = [
 ];
 const GRUPO_DESCONOCIDO = "otra";
 
+// Los segundos segmentos que son una ruta de verdad y no un identificador.
+//
+// Cerrada por el mismo motivo que GRUPOS, y hace falta: sin ella, cualquier
+// cosa que no empiece por 'rec' pasaba tal cual al nombre del grupo, asi que
+// pedir /api/v1/venues/aaa1, aaa2, aaa3... creaba un campo nuevo en el hash
+// por cada intento y el hash crecia sin limite. Ahora lo que no esta en esta
+// lista es ':id', y el numero de campos posibles queda acotado.
+const SEGUNDOS = [
+  "login",
+  "sign-up",
+  "google-login",
+  "google",
+  "recovery",
+  "change-password",
+  "me",
+  "mine",
+  "datos",
+];
+
 /**
  * De '/api/v1/events/recABC123' a 'events/:id'.
  *
@@ -127,8 +146,7 @@ const grupoDeRuta = (ruta) => {
   const grupo = GRUPOS.includes(trozos[0]) ? trozos[0] : GRUPO_DESCONOCIDO;
   if (grupo === GRUPO_DESCONOCIDO) return GRUPO_DESCONOCIDO;
   if (trozos.length <= 1) return grupo;
-  // Un ID de Airtable (recXXXX) o cualquier otro identificador.
-  const segundo = /^rec[A-Za-z0-9]+$/.test(trozos[1]) ? ":id" : trozos[1];
+  const segundo = SEGUNDOS.includes(trozos[1]) ? trozos[1] : ":id";
   return `${grupo}/${segundo}`;
 };
 
@@ -140,6 +158,65 @@ const miembroDeError = (ruta, codigo) => `${grupoDeRuta(ruta)}|${Number(codigo) 
 const partirMiembroDeError = (miembro) => {
   const trozos = String(miembro ?? "").split("|");
   return { grupo: trozos[0], codigo: Number(trozos[1]) || 0 };
+};
+
+// ---------------------------------------------------------------------------
+// Horas punta
+// ---------------------------------------------------------------------------
+
+/**
+ * A que hora se usa la app: un hash por dia con 24 campos, '0' a '23'.
+ *
+ * Se cuentan peticiones y no personas a proposito. Personas por hora serian
+ * 24 HyperLogLogs al dia, unos 288 KB diarios, para responder a una pregunta
+ * ('cuando hay movimiento') que las peticiones ya contestan igual de bien.
+ */
+const claveHoras = (fecha) => `analitica:${ETIQUETA}:horas:${fecha}`;
+
+/** La hora (0-23) segun el reloj de las islas, igual que la fecha. */
+const horaLocal = (cuando = new Date()) => {
+  const local = new Date(cuando.getTime() + DESFASE_GALAPAGOS_MIN * 60 * 1000);
+  return local.getUTCHours();
+};
+
+const HORAS = Array.from({ length: 24 }, (_, h) => h);
+
+// ---------------------------------------------------------------------------
+// Que partes de la app se usan
+// ---------------------------------------------------------------------------
+
+// Lo mismo que los errores pero contando todas las respuestas, no solo las
+// que fallan. Responde a que partes del backend sostienen la app, que es lo
+// que dice donde merece la pena optimizar y que se puede tocar sin miedo.
+const claveRutas = (fecha) => `analitica:${ETIQUETA}:rutas:${fecha}`;
+
+// ---------------------------------------------------------------------------
+// Lentitud
+// ---------------------------------------------------------------------------
+
+// Cuanto tarda el backend en responder cada tipo de ruta.
+//
+// Mide el tiempo del servidor, no el que nota la persona: no incluye la red
+// ni lo que tarde el telefono en pintar. Una ruta rapida aqui puede seguir
+// sintiendose lenta con mala cobertura, pero una lenta aqui lo es para todo
+// el mundo, y eso es justo lo que se quiere encontrar.
+//
+// En un hash por dia con tres campos por grupo: la suma de milisegundos, el
+// numero de respuestas y cuantas pasaron del umbral. Con la suma y el numero
+// sale la media; el contador de lentas esta aparte porque la media esconde
+// los casos malos (mil respuestas de 50 ms y diez de 8 segundos dan una media
+// estupenda).
+const claveLentitud = (fecha) => `analitica:${ETIQUETA}:lentitud:${fecha}`;
+
+const UMBRAL_LENTO_MS = 1000;
+
+const MEDIDAS = ["ms", "veces", "lentas"];
+
+const campoLentitud = (grupo, medida) => `${grupo}|${medida}`;
+
+const partirCampoLentitud = (campo) => {
+  const trozos = String(campo ?? "").split("|");
+  return { grupo: trozos.slice(0, -1).join("|"), medida: trozos[trozos.length - 1] };
 };
 
 // ---------------------------------------------------------------------------
@@ -210,6 +287,7 @@ module.exports = {
   VERSION_DESCONOCIDA,
   GRUPOS,
   GRUPO_DESCONOCIDO,
+  SEGUNDOS,
   fechaLocal,
   normalizarPlataforma,
   normalizarVersion,
@@ -220,6 +298,15 @@ module.exports = {
   miembroDeVersion,
   partirMiembroDeVersion,
   claveErrores,
+  claveHoras,
+  horaLocal,
+  HORAS,
+  claveRutas,
+  claveLentitud,
+  UMBRAL_LENTO_MS,
+  MEDIDAS,
+  campoLentitud,
+  partirCampoLentitud,
   grupoDeRuta,
   esError,
   miembroDeError,
